@@ -21,5 +21,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+      # Installs abaplint at the version of package-lock.json, the same one "npm run lint"
+      # uses locally. Dependabot raises it there (group "abaplint").
+      - name: Install toolchain
+        run: npm ci
       - name: Lint with syntax version v750
-        run: npx --yes @abaplint/cli@2.120.70 abaplint.json
+        run: npm run lint
