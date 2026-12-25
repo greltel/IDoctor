@@ -480,7 +480,7 @@ Issues and pull requests are welcome.
   documents every public declaration with ABAP Doc, and comes with ABAP Unit tests.
 - The code must activate on ABAP 7.50. [abaplint](https://abaplint.org) checks this on every
   push and pull request (`abaplint.json`, syntax version `v750`). To run it locally with the
-  same version as the pipeline: `npx @abaplint/cli@2.120.70 abaplint.json`.
+  same version as the pipeline: `npm run lint`.
 - The unit tests also run off-stack (see [Tests](#tests)). A DDIC type the code starts to use
   needs a stand-in in `transpiler/ddic/`.
 
