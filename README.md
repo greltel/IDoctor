@@ -102,9 +102,9 @@ that subpackage if you don't want the demos in your system.
 | Demo | Shows |
 |---|---|
 | `ZIDOCTOR_DEMO_01` | Build an ORDERS05 IDoc in memory, validate it and list its EDIDD records. Reads and writes no IDoc tables. |
-| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Test mode saves nothing. |
+| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Authorization check, test mode. |
 | `ZIDOCTOR_DEMO_03` | Fix IDocs in error status in bulk: one LUW per IDoc, authorization check, test mode and a result list. |
-| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Saves nothing. |
+| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Checks the authorization to display the IDoc and saves nothing. |
 
 ## Usage
 
@@ -137,8 +137,22 @@ METHOD add_ship_to.        " IMPORTING control TYPE edidc  CHANGING data TYPE ST
 ENDMETHOD.
 ```
 
-`read_syntax( )` reads each IDoc type once per repository instance, so keep one repository
-for the whole run. Demo `ZIDOCTOR_DEMO_04` shows the complete pattern.
+Demo `ZIDOCTOR_DEMO_04` shows the complete pattern. What to watch in an exit:
+
+- **Take the exit that sees the whole IDoc.** Some exits run after every single segment, e.g.
+  `EXIT_SAPLEINM_002` (purchase order) and `EXIT_SAPLVEDF_002` (invoice). A tree built there
+  is built again on every call: an IDoc with 1,000 segments builds 1,000 trees of up to 1,000
+  segments. Use the exit that runs once at the end, e.g. `EXIT_SAPLEINM_011` (purchase
+  order) or `EXIT_SAPLVEDC_003` (order confirmation). Where there is none, look at the last
+  data record first and leave the exit unless it is the segment you are waiting for.
+- **Pass the table without its header line.** The tables of an exit have one, so write
+  `data = dint_edidd[]`.
+- **Catch `ZCX_IDOCTOR_ERROR` in the exit.** SAP's code doesn't expect it, and an exception
+  that leaves the exit is a short dump. Decide there what happens to the IDoc: leave the
+  records as they are (the method above changes them only when everything went well), or
+  raise an exception of the exit, e.g. `DATA_NOT_RELEVANT_FOR_SENDING`.
+- **Keep one repository for all calls**, e.g. in a static attribute. `read_syntax( )` reads
+  each IDoc type once per repository instance.
 
 ### Fix IDocs in error status
 
@@ -282,8 +296,8 @@ key says which error it is.
 - **Only what changed.** Records whose data is unchanged aren't written. Each stored record
   keeps its own SEGNUM, PSGNUM and HLEVEL.
 - **SAP's edit trail.** SAP records the IDoc as edited (status 69 inbound, 32 outbound) and
-  keeps the original as a separate IDoc (status 70 / 33). Reprocess edited IDocs as usual,
-  e.g. with BD87.
+  keeps the original as a separate IDoc (status 70 / 33). Reprocess edited IDocs as usual:
+  with BD87, or with report `RBDAGAIE`, e.g. in a background job.
 - **The caller keeps the LUW.** `save( )` doesn't commit unless you ask for it with
   `settings-commit = abap_true`. Otherwise end the LUW with `COMMIT WORK` or
   `ROLLBACK WORK` yourself, right after each `save( )`: SAP releases the lock of the IDoc
@@ -298,7 +312,7 @@ key says which error it is.
 
 IDoctor checks no authorizations, and neither do the IDoc edit function modules that
 `save( )` calls: whoever can run a program that calls `save( )` can change IDocs through it.
-Reading and building IDocs in memory is harmless; saving is not.
+The same goes for reading: `load( )` returns every IDoc, whoever asks.
 
 A program that saves IDocs therefore checks, before each `save( )`, that the user may change
 that IDoc - typically with authorization object `S_IDOCMONI`, which also guards changing
@@ -312,9 +326,13 @@ IDocs in WE02:
 | `EDI_PRN` / `EDI_PRT` | Partner and partner type (the sender of an inbound IDoc, the receiver of an outbound one) |
 | `EDI_TCD` | Transaction whose rights apply, e.g. `WE02` |
 
-Verify the fields and values in SU21 for your release. Demo `ZIDOCTOR_DEMO_03` shows the
-check (method `check_authority`); a missing authorization ends with message `ZIDOCTOR 064`
-for that IDoc and leaves it unchanged.
+A program that shows the content of IDocs checks the same object with `ACTVT` `03`
+(display).
+
+Verify the fields and values in SU21 for your release. Method `check_authority` of the demos
+shows both: `ZIDOCTOR_DEMO_02` and `ZIDOCTOR_DEMO_03` check the right to change
+(messages `ZIDOCTOR 065` and `064`), `ZIDOCTOR_DEMO_04` the right to display (`066`).
+Without it, the IDoc is neither changed nor shown.
 
 ## Architecture
 
@@ -399,17 +417,19 @@ The layers set the rule for every new feature:
 | adds navigation or convenience on segments | `ZCL_IDOCTOR_SEGMENT`, delegating structural work to the root |
 | reads or writes the database, or starts IDoc processing | the boundary: a method of `ZIF_IDOCTOR_REPOSITORY`, or a separate role interface implemented by the adapter once the repository would serve unrelated consumers |
 
-Planned features and the SAP APIs they would build on:
+**Planned: structural fixes of stored IDocs.** No API changes the structure of a stored
+IDoc. The clean route is copy and replace: create a corrected copy
+(`EDI_DOCUMENT_OPEN_FOR_CREATE`, `EDI_SEGMENTS_ADD_BLOCK`, `EDI_DOCUMENT_CLOSE_CREATE`, all
+classic API) and close the original with a final status.
 
-| Feature | SAP API (Cloudification Repository state) |
+**Not planned**, because SAP already has it:
+
+| Task | Use |
 |---|---|
-| Status change and reprocessing | `EDI_DOCUMENT_OPEN_FOR_PROCESS`, `EDI_DOCUMENT_STATUS_SET`, `EDI_DOCUMENT_CLOSE_PROCESS`, `IDOC_START_INBOUND` (classic API) |
-| Sending a new outbound IDoc | `MASTER_IDOC_DISTRIBUTE` (classic API) |
-| Inbound test posting | `IDOC_WRITE_AND_START_INBOUND` (classic API) |
-| Structural fixes of stored IDocs | No API changes the structure of a stored IDoc. The clean route is copy and replace: create a corrected copy (`EDI_DOCUMENT_OPEN_FOR_CREATE`, `EDI_SEGMENTS_ADD_BLOCK`, `EDI_DOCUMENT_CLOSE_CREATE`, all classic API) and close the original with a final status. |
-
-None of these needs a change to the model, apart from setters on the control record for
-outbound IDocs.
+| Reprocess IDocs | BD87, report `RBDAGAIE` |
+| Change the status of an IDoc | Report `RC1_IDOC_SET_STATUS` (ERP and S/4HANA) |
+| Send a new outbound IDoc | `MASTER_IDOC_DISTRIBUTE` (classic API) in your program, with the records of `to_edidd( )` |
+| Test an inbound IDoc | WE19 |
 
 ## Clean core
 
@@ -459,12 +479,7 @@ the SAP standard classes they use. Locally: `npm ci`, then `npm test`.
   so abapGit ignores it.
 - `transpiler/run_unit_tests.mjs` runs the tests and prints the ABAP message of every
   failure.
-- `abap_transpile.json` leaves out the demo reports and, for now, these tests:
-
-| Test | Reason |
-|---|---|
-| `ZCL_IDOCTOR`: `given_special_chars_xml_escape` | `escape( )` with `cl_abap_format=>e_xml_text` is in the transpiler runtime from the release after 2.14.3 |
-| `ZCL_IDOCTOR_REPOSITORY`: `given_new_segment_save_raises`, `given_db_change_save_raises` | The transpiler does not run `CLEANUP` yet ([abaplint/transpiler#1993](https://github.com/abaplint/transpiler/pull/1993)) |
+- `abap_transpile.json` leaves out the demo reports only. Every unit test runs off-stack.
 
 ## Messages
 
