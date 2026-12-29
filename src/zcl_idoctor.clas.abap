@@ -201,7 +201,7 @@ CLASS zcl_idoctor DEFINITION
     "!
     "! @parameter number | Segment number, e.g. 000017 or 17
     "! @parameter result | The segment
-    "! @raising zcx_idoctor_error | No segment has that number
+    "! @raising zcx_idoctor_error | No segment has that number, or the text is no number
     METHODS find_by_number
       IMPORTING number        TYPE clike
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor_segment
@@ -255,6 +255,8 @@ CLASS zcl_idoctor DEFINITION
 
     " length of EDIDD-SDATA in characters
     CONSTANTS max_data_length TYPE i VALUE 1000.
+    " length of EDIDD-SEGNUM in digits
+    CONSTANTS max_number_length TYPE i VALUE 6.
     " what TABNAM of a control record says in files and XML
     CONSTANTS control_record_name TYPE edi_dc40-tabnam VALUE 'EDI_DC40'.
     " blanks per level of indentation in to_xml( )
@@ -1047,10 +1049,14 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
 
   METHOD find_by_number.
-    DATA(segment_number) = CONV edidd-segnum( number ).
-    refresh_numbering( ).
-    DATA(index) = CONV i( segment_number ).
-    result = VALUE #( numbering-ordered[ index ] OPTIONAL ).
+    DATA(segment_number) = condense( number ).
+    DATA(digits) = shift_left( val = segment_number
+                               sub = `0` ).
+    IF digits CO `0123456789` AND strlen( digits ) <= max_number_length.
+      refresh_numbering( ).
+      DATA(index) = CONV i( digits ).
+      result = VALUE #( numbering-ordered[ index ] OPTIONAL ).
+    ENDIF.
     IF result IS NOT BOUND.
       RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e016(zidoctor) WITH segment_number.
     ENDIF.
