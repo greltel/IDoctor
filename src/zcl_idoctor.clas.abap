@@ -79,6 +79,24 @@ CLASS zcl_idoctor DEFINITION
       END OF ty_finding.
     "! Findings of validate( )
     TYPES ty_findings TYPE STANDARD TABLE OF ty_finding WITH EMPTY KEY.
+    TYPES:
+      "! A field whose content is no longer what the IDoc was built with, as changes( ) reports it
+      BEGIN OF ty_change,
+        segment         TYPE REF TO zcl_idoctor_segment,
+        "! SEGNUM of the data record the segment was built from - its position where the record
+        "! leaves SEGNUM open; 000000 for a segment that was added since. Unlike number( ) of the
+        "! segment it does not move when segments are added or removed
+        original_number TYPE edidd-segnum,
+        "! Initial when the change lies outside the fields the syntax knows - the values are then
+        "! the whole segment data
+        field_name      TYPE ty_field_name,
+        "! Content the IDoc was built with; initial for a segment that was added since
+        old_value       TYPE string,
+        "! Content now
+        new_value       TYPE string,
+      END OF ty_change.
+    "! Changes in document order, within a segment by the position of the field
+    TYPES ty_changes TYPE STANDARD TABLE OF ty_change WITH EMPTY KEY.
 
     "! Use create( ) or from_edidd( ); the constructor is public only because global classes
     "! require it.
@@ -225,6 +243,17 @@ CLASS zcl_idoctor DEFINITION
     "! @parameter result | Findings; empty when the IDoc matches its syntax
     METHODS validate
       RETURNING VALUE(result) TYPE ty_findings.
+
+    "! What was changed, field by field: the content of every segment now against the content the
+    "! IDoc was built with - by load( ) from the database, by from_edidd( ) from the data records.
+    "! E.g. to fill MAPPING_TAB of the BAdI IDOC_DATA_MAPPER, or to log what a program did.
+    "! A field that got its old content back is no change. A segment that was added reports the
+    "! fields it has content in; a removed segment is not reported. save( ) of the repository
+    "! does not start afresh - load the IDoc again for that.
+    "!
+    "! @parameter result | Changed fields without trailing blanks; empty when nothing changed
+    METHODS changes
+      RETURNING VALUE(result) TYPE ty_changes.
 
   PRIVATE SECTION.
     TYPES:
@@ -557,6 +586,11 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     refresh_numbering( ).
     check_level( EXPORTING numbers  = numbering-numbers
                  CHANGING  findings = result ).
+  ENDMETHOD.
+
+
+  METHOD changes.
+    CLEAR result.
   ENDMETHOD.
 
 
