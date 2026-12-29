@@ -537,17 +537,16 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
   METHOD create.
     check_syntax( syntax ).
-    result = NEW zcl_idoctor( syntax  = syntax
-                              control = VALUE #( ) ).
-  ENDMETHOD.
-
-
-  METHOD from_edidd.
-    check_syntax( syntax ).
     check_control( syntax  = syntax
                    control = control ).
     result = NEW zcl_idoctor( syntax  = syntax
                               control = control ).
+  ENDMETHOD.
+
+
+  METHOD from_edidd.
+    result = create( syntax  = syntax
+                     control = control ).
     result->take_over( data ).
   ENDMETHOD.
 
