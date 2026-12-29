@@ -32,6 +32,21 @@ CLASS ltc_repository DEFINITION FINAL FOR TESTING
     METHODS given_db_change_save_raises FOR TESTING RAISING cx_static_check.
     METHODS given_locked_idoc_save_raises FOR TESTING RAISING cx_static_check.
     METHODS given_no_number_save_raises FOR TESTING RAISING cx_static_check.
+    METHODS when_read_twice_then_same FOR TESTING RAISING cx_static_check.
+    METHODS when_read_then_cardinalities FOR TESTING RAISING cx_static_check.
+    METHODS given_no_structure_no_fields FOR TESTING RAISING cx_static_check.
+    METHODS given_new_last_segment_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_other_segments_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_segment_unknown_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_no_relation_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_invalid_number_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_idoc_gone_save_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_status_fixed_save_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_not_open_save_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_change_refused_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_change_not_open_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_db_error_save_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_close_not_open_raises FOR TESTING RAISING cx_static_check.
 
     METHODS loaded_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -311,6 +326,272 @@ CLASS ltc_repository IMPLEMENTATION.
     ENDTRY.
 
     function_modules->get_double( 'EDI_DOCUMENT_OPEN_FOR_EDIT' )->verify( )->is_never_called( ).
+  ENDMETHOD.
+
+
+  METHOD when_read_twice_then_same.
+    configure_syntax( ).
+    DATA(first_read) = cut->read_syntax( idoc_type ).
+
+    DATA(second_read) = cut->read_syntax( idoc_type ).
+
+    cl_abap_unit_assert=>assert_equals( act = second_read
+                                        exp = first_read
+                                        msg = `The syntax kept from the first read must be complete` ).
+  ENDMETHOD.
+
+
+  METHOD when_read_then_cardinalities.
+    DATA(rows) = VALUE ty_segment_rows(
+      ( nr = '0001' segmenttyp = 'E1EDK01' hlevel = '02' mustfl = abap_true occmin = '0' occmax = '1' )
+      ( nr = '0002' segmenttyp = 'E1EDP01' hlevel = '02' parflg = abap_true mustfl = abap_true
+        occmin = '3' occmax = '7' )
+      ( nr = '0003' segmenttyp = 'E1EDP19' hlevel = '02' parflg = abap_true mustfl = abap_true
+        occmin = '1' occmax = '1' grp_occmin = '5' grp_occmax = '9' )
+      ( nr = '0004' segmenttyp = 'E1EDKA1' hlevel = '02' parflg = abap_true
+        occmin = '1' occmax = '1' grp_mustfl = abap_true grp_occmin = '2' grp_occmax = '4' ) ).
+    DATA(double) = function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' ).
+    DATA(output) = double->create_output_configuration( )->set_table_parameter( name  = 'PT_SEGMENTS'
+                                                                                value = rows ).
+    double->configure_call( )->ignore_all_parameters( )->then_set_output( output ).
+
+    DATA(syntax) = cut->read_syntax( idoc_type ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = VALUE string_table( FOR segment IN syntax-segments
+                                ( |{ segment-segment_type } { segment-min_occurrence } { segment-max_occurrence }| ) )
+      exp = VALUE string_table( ( `E1EDK01 1 1` ) ( `E1EDKA1 2 4` ) ( `E1EDP01 3 7` ) ( `E1EDP19 0 9` ) )
+      msg = `A group takes its own flag and counts, any other segment those of its row` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_structure_no_fields.
+    DATA(rows) = VALUE ty_segment_rows( ( nr = '0001' segmenttyp = 'Z1NO_STRUCTURE' hlevel = '02' occmax = '1' ) ).
+    DATA(double) = function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' ).
+    DATA(output) = double->create_output_configuration( )->set_table_parameter( name  = 'PT_SEGMENTS'
+                                                                                value = rows ).
+    double->configure_call( )->ignore_all_parameters( )->then_set_output( output ).
+
+    DATA(syntax) = cut->read_syntax( idoc_type ).
+
+    cl_abap_unit_assert=>assert_initial( act = syntax-fields
+                                         msg = `A segment type without DDIC structure must simply have no fields` ).
+  ENDMETHOD.
+
+
+  METHOD given_new_last_segment_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    idoc->add( 'E1EDP01' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `A new segment at the end must not be saved either` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '038'
+                                            msg = `Wrong error - expected: only contents can be saved` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_other_segments_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    " as many segments as before, but a material less and an item more
+    idoc->find_first( 'E1EDP19' )->remove( ).
+    idoc->add( 'E1EDP01' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `The same number of segments must not hide other segments` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '038'
+                                            msg = `Wrong error - expected: only contents can be saved` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_segment_unknown_raises.
+    function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'SEGMENT_UNKNOWN' ).
+
+    TRY.
+        cut->read_syntax( idoc_type ).
+        cl_abap_unit_assert=>fail( msg = `An IDoc type with an unknown segment must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '034'
+                                            msg = `Wrong error - expected: a segment does not exist` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_no_relation_raises.
+    function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'RELATION_NOT_FOUND' ).
+
+    TRY.
+        cut->read_syntax( idoc_type ).
+        cl_abap_unit_assert=>fail( msg = `An extension of another basic type must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '033'
+                                            msg = `Wrong error - expected: the extension does not belong to the type` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_invalid_number_raises.
+    function_modules->get_double( 'IDOC_READ_COMPLETELY' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DOCUMENT_NUMBER_INVALID' ).
+
+    TRY.
+        cut->load( docnum ).
+        cl_abap_unit_assert=>fail( msg = `An invalid IDoc number must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '031'
+                                            msg = `Wrong error - expected: invalid number` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_idoc_gone_save_raises.
+    DATA(idoc) = loaded_idoc( ).
+    function_modules->get_double( 'EDI_DOCUMENT_OPEN_FOR_EDIT' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DOCUMENT_NOT_EXIST' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `An IDoc deleted since loading must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '047'
+                                            msg = `Wrong error - expected: no longer exists` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_status_fixed_save_raises.
+    DATA(idoc) = loaded_idoc( ).
+    function_modules->get_double( 'EDI_DOCUMENT_OPEN_FOR_EDIT' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'STATUS_IS_UNABLE_FOR_CHANGING' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `An IDoc in a final status must not be saved` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '036'
+                                            msg = `Wrong error - expected: the status does not allow changes` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_not_open_save_raises.
+    DATA(idoc) = loaded_idoc( ).
+    function_modules->get_double( 'EDI_DOCUMENT_OPEN_FOR_EDIT' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DOCUMENT_NOT_OPEN' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `Any other refusal to open must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '044'
+                                            msg = `Wrong error - expected: could not be opened` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_change_refused_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    second_item( idoc )->set_value( field = 'MENEE'
+                                    value = 'KGM' ).
+    function_modules->get_double( 'EDI_CHANGE_DATA_SEGMENTS' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DATA_RECORD_NOT_EXIST' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `A change SAP refuses must not look saved` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '049'
+                                            msg = `Wrong error - expected: the record is not stored` ).
+    ENDTRY.
+
+    verify_close( update = abap_false
+                  commit = abap_false ).
+  ENDMETHOD.
+
+
+  METHOD given_change_not_open_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    second_item( idoc )->set_value( field = 'MENEE'
+                                    value = 'KGM' ).
+    function_modules->get_double( 'EDI_CHANGE_DATA_SEGMENTS' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'IDOC_NOT_OPEN' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `A change of an IDoc that is not open must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '037'
+                                            msg = `Wrong error - expected: not open for editing` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_db_error_save_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    second_item( idoc )->set_value( field = 'MENEE'
+                                    value = 'KGM' ).
+    function_modules->get_double( 'EDI_DOCUMENT_CLOSE_EDIT' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DB_ERROR' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `A failed database update must not look saved` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '041'
+                                            msg = `Wrong error - expected: the database update failed` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_close_not_open_raises.
+    DATA(idoc) = loaded_idoc( ).
+    configure_edit( stored_control( ) ).
+    second_item( idoc )->set_value( field = 'MENEE'
+                                    value = 'KGM' ).
+    function_modules->get_double( 'EDI_DOCUMENT_CLOSE_EDIT' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'IDOC_NOT_OPEN' ).
+
+    TRY.
+        cut->save( idoc ).
+        cl_abap_unit_assert=>fail( msg = `Closing an IDoc that is not open must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '048'
+                                            msg = `Wrong error - expected: not open` ).
+    ENDTRY.
   ENDMETHOD.
 
 

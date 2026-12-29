@@ -102,6 +102,11 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_long_number_then_raises FOR TESTING RAISING cx_static_check.
     METHODS given_inner_blanks_xml_keeps FOR TESTING RAISING cx_static_check.
     METHODS given_zeros_in_text_xml_keeps FOR TESTING RAISING cx_static_check.
+    METHODS given_type_absent_first_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_no_syntax_build_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_own_type_add_goes_behind FOR TESTING RAISING cx_static_check.
+    METHODS given_no_head_then_names_idoc FOR TESTING RAISING cx_static_check.
+    METHODS when_xml_then_whole_document FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -828,6 +833,91 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                       msg = `Zeros in a text field are content` ).
     cl_abap_unit_assert=>assert_true( act = xsdbool( xml NS `<CREDAT>` AND xml NS `<DOCNUM>` )
                                       msg = `An initial date and an initial IDoc number must stay out` ).
+  ENDMETHOD.
+
+
+  METHOD given_type_absent_first_raises.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+
+    TRY.
+        idoc->find_first( 'Z1TOTAL' ).
+        cl_abap_unit_assert=>fail( msg = `find_first( ) without such a segment must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '015'
+                                            msg = `Wrong error - expected: no segment of that type` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_no_syntax_build_raises.
+    DATA syntax TYPE zcl_idoctor=>ty_syntax.
+
+    TRY.
+        zcl_idoctor=>from_edidd( syntax = syntax
+                                 data   = lth_idoc=>valid_records( ) ).
+        cl_abap_unit_assert=>fail( msg = `Records without a syntax must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '013'
+                                            msg = `Wrong error - expected: the syntax has no segments` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_own_type_add_goes_behind.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(partner) = idoc->add( 'Z1PARTNER' ).
+
+    DATA(segments) = idoc->segments( ).
+    cl_abap_unit_assert=>assert_equals( act = segments[ 3 ]
+                                        exp = partner
+                                        msg = `A second partner must go behind the first and before the items` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_head_then_names_idoc.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+
+    DATA(findings) = idoc->validate( ).
+
+    cl_abap_unit_assert=>assert_equals( act = findings[ 1 ]-msgv3
+                                        exp = 'ZTEST_ORDERS'
+                                        msg = `A finding on the top level must name the IDoc type` ).
+  ENDMETHOD.
+
+
+  METHOD when_xml_then_whole_document.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+    DATA(item) = idoc->add( 'Z1ITEM' ).
+    item->set_value( field = 'POSNR'
+                     value = '000010' ).
+    item->add( 'Z1SCHEDULE' )->set_value( field = 'EDATU'
+                                          value = '20261231' ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    DATA(newline) = cl_abap_char_utilities=>newline.
+    DATA(expected) = VALUE string_table( ( `<?xml version="1.0"?>` )
+                                         ( `<ZTEST_ORDERS>` )
+                                         ( `  <IDOC BEGIN="1">` )
+                                         ( `    <EDI_DC40 SEGMENT="1">` )
+                                         ( `      <TABNAM>EDI_DC40</TABNAM>` )
+                                         ( `      <IDOCTYP>ZTEST_ORDERS</IDOCTYP>` )
+                                         ( `    </EDI_DC40>` )
+                                         ( `    <Z1ITEM SEGMENT="1">` )
+                                         ( `      <POSNR>000010</POSNR>` )
+                                         ( `      <Z1SCHEDULE SEGMENT="1">` )
+                                         ( `        <EDATU>20261231</EDATU>` )
+                                         ( `      </Z1SCHEDULE>` )
+                                         ( `    </Z1ITEM>` )
+                                         ( `  </IDOC>` )
+                                         ( `</ZTEST_ORDERS>` ) ).
+    cl_abap_unit_assert=>assert_equals( act = xml
+                                        exp = |{ concat_lines_of( table = expected
+                                                                  sep   = newline ) }{ newline }|
+                                        msg = `The document must have the envelope and the nesting of an XML port` ).
   ENDMETHOD.
 
 
