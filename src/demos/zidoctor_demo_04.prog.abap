@@ -2,7 +2,7 @@
 " EDIDD table, as an outbound user exit does, and changes the table with IDoctor: when an order
 " has a sold-to party (AG) but no ship-to party (WE), it adds the ship-to party with the same
 " number. The demo takes the records of an existing ORDERS IDoc and shows them before and after;
-" nothing is saved. The user needs the right to display the IDoc.
+" nothing is saved.
 REPORT zidoctor_demo_04.
 
 PARAMETERS p_docnum TYPE edidc-docnum OBLIGATORY.
@@ -94,19 +94,8 @@ CLASS lcl_demo DEFINITION FINAL.
       END OF ty_row.
     TYPES ty_rows TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     CONSTANTS version_column TYPE lvc_fname VALUE 'VERSION'.
-    CONSTANTS:
-      BEGIN OF authority,
-        object      TYPE xuobject VALUE 'S_IDOCMONI',
-        display     TYPE activ_auth VALUE '03',
-        transaction TYPE sytcode VALUE 'WE02',
-      END OF authority.
-    CONSTANTS direction_inbound TYPE edidc-direct VALUE '2'.
 
     DATA repository TYPE REF TO zif_idoctor_repository.
-
-    METHODS check_authority
-      IMPORTING control TYPE edidc
-      RAISING   zcx_idoctor_error.
 
     METHODS show
       IMPORTING before TYPE zcl_idoctor=>ty_data_records
@@ -136,7 +125,6 @@ CLASS lcl_demo IMPLEMENTATION.
     " stands in for the exit's parameters: the records of an existing IDoc
     DATA(idoc) = repository->load( docnum ).
     DATA(control) = idoc->control( ).
-    check_authority( control ).
     DATA(before) = idoc->to_edidd( ).
     DATA(after) = before.
 
@@ -144,27 +132,6 @@ CLASS lcl_demo IMPLEMENTATION.
                                                    CHANGING  data    = after ).
     show( before = before
           after  = after ).
-  ENDMETHOD.
-
-
-  METHOD check_authority.
-    " IDoctor checks no authorizations - a program that shows an IDoc does: here the right to
-    " display the IDoc in WE02 (verify the values in SU21)
-    DATA(is_inbound) = xsdbool( control-direct = direction_inbound ).
-    DATA(partner) = COND edidc-sndprn( WHEN is_inbound = abap_true THEN control-sndprn
-                                       ELSE control-rcvprn ).
-    DATA(partner_type) = COND edidc-sndprt( WHEN is_inbound = abap_true THEN control-sndprt
-                                            ELSE control-rcvprt ).
-    AUTHORITY-CHECK OBJECT authority-object
-      ID 'ACTVT'   FIELD authority-display
-      ID 'EDI_DIR' FIELD control-direct
-      ID 'EDI_MES' FIELD control-mestyp
-      ID 'EDI_PRN' FIELD partner
-      ID 'EDI_PRT' FIELD partner_type
-      ID 'EDI_TCD' FIELD authority-transaction.
-    IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e066(zidoctor) WITH control-docnum.
-    ENDIF.
   ENDMETHOD.
 
 

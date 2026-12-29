@@ -65,6 +65,8 @@ COMMIT WORK.
 - Add, insert and remove segments. Every structural change is checked against the IDoc
   type: the parent must be right, the order of siblings is kept, and a segment can't occur
   more often than the IDoc type allows.
+- List what was changed: every changed field with its old and new value, e.g. for a log or
+  for the BAdI `IDOC_DATA_MAPPER`.
 - Validate the whole IDoc: the minimum and maximum occurrences of every segment type under
   each parent (mandatory segments included) and the order of siblings.
 - Load an IDoc by number and save changed segment contents through SAP's IDoc edit
@@ -102,19 +104,18 @@ that subpackage if you don't want the demos in your system.
 | Demo | Shows |
 |---|---|
 | `ZIDOCTOR_DEMO_01` | Build an ORDERS05 IDoc in memory, validate it and list its EDIDD records. Reads and writes no IDoc tables. |
-| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Authorization check, test mode. |
+| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Test mode saves nothing. |
 | `ZIDOCTOR_DEMO_03` | Fix IDocs in error status in bulk: one LUW per IDoc, authorization check, test mode and a result list. |
-| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Checks the authorization to display the IDoc and saves nothing. |
+| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Saves nothing. |
 
 ## Usage
 
 ### Change EDIDD in a user exit or BAdI
 
 Keep the logic in a class of your own and let the exit delegate to it. Typing the EDIDD
-parameter generically lets the method accept the exit's table whatever its key.
-`from_edidd( )` takes the EDIDD table of a user exit and the EDID4 table of the BAdIs
-`IDOC_DATA_MAPPER` and `IDOC_DATA_INSERT`. These two BAdIs don't take the table back: hand
-your changes to SAP through their own parameters.
+parameter generically lets the method accept the exit's table whatever its key. The BAdIs
+`IDOC_DATA_MAPPER` and `IDOC_DATA_INSERT` don't take the table back - see the
+[next section](#change-or-add-segments-in-idoc_data_mapper-and-idoc_data_insert).
 
 ```abap
 METHOD add_ship_to.        " IMPORTING control TYPE edidc  CHANGING data TYPE STANDARD TABLE
@@ -154,6 +155,91 @@ Demo `ZIDOCTOR_DEMO_04` shows the complete pattern. What to watch in an exit:
 - **Keep one repository for all calls**, e.g. in a static attribute. `read_syntax( )` reads
   each IDoc type once per repository instance.
 
+### Change or add segments in IDOC_DATA_MAPPER and IDOC_DATA_INSERT
+
+SAP calls these two BAdIs once for every new IDoc, inbound and outbound, right after it has
+written the data records. `from_edidd( )` takes their EDID4 table, but they want the changes in
+tables of their own.
+
+`IDOC_DATA_MAPPER` changes fields. `changes( )` has what `MAPPING_TAB` needs:
+
+```abap
+METHOD if_ex_idoc_data_mapper~process.
+  IF control-mestyp <> 'ORDERS'.
+    RETURN.
+  ENDIF.
+  TRY.
+      DATA(syntax) = repository->read_syntax( idoc_type = control-idoctp
+                                              extension = control-cimtyp ).
+      DATA(idoc) = zcl_idoctor=>from_edidd( syntax  = syntax
+                                            data    = data
+                                            control = control ).
+      LOOP AT idoc->find_all( name  = 'E1EDKA1'
+                              field = 'PARVW'
+                              value = 'WE' ) INTO DATA(ship_to).
+        ship_to->set_value( field = 'PARTN'
+                            value = '0000004711' ).
+      ENDLOOP.
+
+      DATA(changes) = idoc->changes( ).
+      IF changes IS INITIAL.
+        RETURN.
+      ENDIF.
+      mapping_tab = VALUE #( FOR change IN changes
+                             ( segnum   = change-original_number
+                               feldname = change-field_name
+                               value    = change-new_value ) ).
+      have_to_change  = abap_true.
+      protocol-stamid = 'ZMY_MESSAGES'.       " your message for the status record
+      protocol-stamno = '001'.
+    CATCH zcx_idoctor_error INTO DATA(error).
+      have_to_change  = 'E'.                  " SAP logs the message and changes nothing
+      protocol-stamid = error->if_t100_message~t100key-msgid.
+      protocol-stamno = error->if_t100_message~t100key-msgno.
+      protocol-stapa1 = error->if_t100_dyn_msg~msgv1.
+      protocol-stapa2 = error->if_t100_dyn_msg~msgv2.
+      protocol-stapa3 = error->if_t100_dyn_msg~msgv3.
+      protocol-stapa4 = error->if_t100_dyn_msg~msgv4.
+  ENDTRY.
+ENDMETHOD.
+```
+
+- **Fill `PROTOCOL-STAMID` and `PROTOCOL-STAMNO`.** Without them SAP ignores your changes and
+  says nothing.
+- `MAPPING_TAB-VALUE` has 132 characters: SAP cuts a longer value.
+- SAP writes a status record with the old and new value for every changed field.
+  `save_type = 'V'` hides the old value there.
+- The BAdI changes fields of existing segments only. In `changes( )`, an added segment has
+  the number 000000.
+
+`IDOC_DATA_INSERT` adds segments. In `NEW_ENTRIES`, `SEGNUM` is the segment SAP inserts behind,
+counted without the new ones, and `COUNTER` orders the new segments. `add( )` finds the place,
+`number( )` tells it:
+
+```abap
+" idoc: built as above
+DATA(text) = idoc->add( 'E1EDKT1' )->set_value( field = 'TDID'
+                                                value = 'Z001' ).
+DATA(text_line) = text->add( 'E1EDKT2' )->set_value( field = 'TDLINE'
+                                                     value = 'Handle with care' ).
+
+DATA(new_segments) = VALUE zcl_idoctor=>ty_segments( ( text ) ( text_line ) ).
+LOOP AT new_segments INTO DATA(new_segment).     " in document order
+  DATA(count) = sy-tabix.
+  DATA(new_entry) = VALUE idoc_insert( segnum  = new_segment->number( ) - count
+                                       counter = |{ count WIDTH = 3 ALIGN = RIGHT PAD = '0' }|
+                                       segnam  = new_segment->name( ) ).
+  new_segment->get_data( IMPORTING data = new_entry-sdata ).
+  INSERT new_entry INTO TABLE new_entries.
+ENDLOOP.
+have_to_change  = abap_true.
+protocol-stamid = 'ZMY_MESSAGES'.
+protocol-stamno = '002'.
+```
+
+`PROTOCOL` is needed here as well. SAP then checks the IDoc against its type and inserts
+nothing when it doesn't fit; `idoc->validate( )` tells you why.
+
 ### Fix IDocs in error status
 
 ```abap
@@ -174,6 +260,9 @@ LOOP AT docnums INTO DATA(docnum).
   ENDTRY.
 ENDLOOP.
 ```
+
+`idoc->changes( )` lists the changed fields with old and new value, e.g. to log them or to show
+them in a test mode. It compares with the IDoc as it was loaded, also after `save( )`.
 
 One IDoc is one LUW, so a failure never undoes the IDocs before it. Before saving, check that
 the user may change the IDoc - see [Security](#security). Demo `ZIDOCTOR_DEMO_03` adds a
@@ -263,6 +352,7 @@ writes a file nor sends anything.
 | `find_first( name [field value] )` / `find_all( [name field value] )` | Deep search; `find_all( )` without type returns every segment |
 | `find_by_number( number )` | Segment by its number (SEGNUM) |
 | `add( name )` | New top-level segment |
+| `changes( )` | Changed fields with old and new value |
 | `validate( )` | Findings against the syntax |
 
 | `ZCL_IDOCTOR_SEGMENT` | |
@@ -312,7 +402,7 @@ key says which error it is.
 
 IDoctor checks no authorizations, and neither do the IDoc edit function modules that
 `save( )` calls: whoever can run a program that calls `save( )` can change IDocs through it.
-The same goes for reading: `load( )` returns every IDoc, whoever asks.
+Reading and building IDocs in memory is harmless; saving is not.
 
 A program that saves IDocs therefore checks, before each `save( )`, that the user may change
 that IDoc - typically with authorization object `S_IDOCMONI`, which also guards changing
@@ -326,13 +416,9 @@ IDocs in WE02:
 | `EDI_PRN` / `EDI_PRT` | Partner and partner type (the sender of an inbound IDoc, the receiver of an outbound one) |
 | `EDI_TCD` | Transaction whose rights apply, e.g. `WE02` |
 
-A program that shows the content of IDocs checks the same object with `ACTVT` `03`
-(display).
-
-Verify the fields and values in SU21 for your release. Method `check_authority` of the demos
-shows both: `ZIDOCTOR_DEMO_02` and `ZIDOCTOR_DEMO_03` check the right to change
-(messages `ZIDOCTOR 065` and `064`), `ZIDOCTOR_DEMO_04` the right to display (`066`).
-Without it, the IDoc is neither changed nor shown.
+Verify the fields and values in SU21 for your release. Demo `ZIDOCTOR_DEMO_03` shows the
+check (method `check_authority`); a missing authorization ends with message `ZIDOCTOR 064`
+for that IDoc and leaves it unchanged.
 
 ## Architecture
 
@@ -350,6 +436,7 @@ classDiagram
     +find_first(name, field, value)
     +find_by_number(number)
     +add(name)
+    +changes()
     +validate()
   }
   class ZCL_IDOCTOR_SEGMENT {
@@ -474,8 +561,8 @@ the SAP standard classes they use. Locally: `npm ci`, then `npm test`.
 
 - `transpiler/ddic/` holds the DDIC types IDoctor uses (`EDIDC`, `EDIDD`, `EDI_IAPI11`, the
   ORDERS05 segments and others), exported from an S/4HANA 2023 system: every field with its
-  predefined type, the tables `EDIDC` and `EDIDS` as structures. `EDID4` is written from its
-  published field list. open-abap-core does not contain them. The folder is outside `src/`,
+  predefined type, the tables `EDIDC` and `EDIDS` as structures. `EDID4` is written by
+  hand and matches S/4HANA 2025. open-abap-core does not contain them. The folder is outside `src/`,
   so abapGit ignores it.
 - `transpiler/run_unit_tests.mjs` runs the tests and prints the ABAP message of every
   failure.

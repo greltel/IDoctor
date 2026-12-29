@@ -107,6 +107,17 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_own_type_add_goes_behind FOR TESTING RAISING cx_static_check.
     METHODS given_no_head_then_names_idoc FOR TESTING RAISING cx_static_check.
     METHODS when_xml_then_whole_document FOR TESTING RAISING cx_static_check.
+    METHODS given_untouched_no_changes FOR TESTING RAISING cx_static_check.
+    METHODS when_value_set_then_change FOR TESTING RAISING cx_static_check.
+    METHODS given_two_writes_first_is_old FOR TESTING RAISING cx_static_check.
+    METHODS given_value_set_back_no_change FOR TESTING RAISING cx_static_check.
+    METHODS when_data_set_then_each_field FOR TESTING RAISING cx_static_check.
+    METHODS given_many_changed_doc_order FOR TESTING RAISING cx_static_check.
+    METHODS given_gaps_number_is_position FOR TESTING RAISING cx_static_check.
+    METHODS given_insert_number_stays FOR TESTING RAISING cx_static_check.
+    METHODS given_added_segment_no_old FOR TESTING RAISING cx_static_check.
+    METHODS given_removed_then_unreported FOR TESTING RAISING cx_static_check.
+    METHODS given_no_field_then_whole_data FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -114,6 +125,11 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
 
     METHODS names_of
       IMPORTING segments      TYPE zcl_idoctor=>ty_segments
+      RETURNING VALUE(result) TYPE string_table.
+
+    "! One line per change: number, field, old and new value
+    METHODS changes_of
+      IMPORTING idoc          TYPE REF TO zcl_idoctor
       RETURNING VALUE(result) TYPE string_table.
 
     "! One line per record: SEGNUM, PSGNUM and segment type
@@ -918,6 +934,168 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                         exp = |{ concat_lines_of( table = expected
                                                                   sep   = newline ) }{ newline }|
                                         msg = `The document must have the envelope and the nesting of an XML port` ).
+  ENDMETHOD.
+
+
+  METHOD given_untouched_no_changes.
+    DATA(idoc) = valid_idoc( ).
+
+    cl_abap_unit_assert=>assert_initial( act = idoc->changes( )
+                                         msg = `An IDoc nobody wrote into must report no changes` ).
+  ENDMETHOD.
+
+
+  METHOD when_value_set_then_change.
+    DATA(idoc) = valid_idoc( ).
+    DATA(items) = idoc->segments( 'Z1ITEM' ).
+
+    items[ 2 ]->set_value( field = 'MATNR'
+                           value = 'MAT-C' ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = idoc->changes( )
+      exp = VALUE zcl_idoctor=>ty_changes( ( segment         = items[ 2 ]
+                                             original_number = '000006'
+                                             field_name      = 'MATNR'
+                                             old_value       = `MAT-B`
+                                             new_value       = `MAT-C` ) )
+      msg = `The written field must be the one change, with its old and new content` ).
+  ENDMETHOD.
+
+
+  METHOD given_two_writes_first_is_old.
+    DATA(idoc) = valid_idoc( ).
+    DATA(head) = idoc->find_first( 'Z1HEAD' ).
+
+    head->set_value( field = 'CURCY'
+                     value = 'USD' ).
+    head->set_value( field = 'CURCY'
+                     value = 'GBP' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000001 CURCY EUR>GBP` ) )
+                                        msg = `The old value is what the IDoc was built with, not the last one` ).
+  ENDMETHOD.
+
+
+  METHOD given_value_set_back_no_change.
+    DATA(idoc) = valid_idoc( ).
+    DATA(head) = idoc->find_first( 'Z1HEAD' ).
+
+    head->set_value( field = 'CURCY'
+                     value = 'USD' ).
+    head->set_value( field = 'CURCY'
+                     value = 'EUR' ).
+
+    cl_abap_unit_assert=>assert_initial( act = idoc->changes( )
+                                         msg = `A field that has its old content again is no change` ).
+  ENDMETHOD.
+
+
+  METHOD when_data_set_then_each_field.
+    DATA(idoc) = valid_idoc( ).
+
+    idoc->find_first( 'Z1ITEM' )->set_data( '000011MAT-X' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000003 POSNR 000010>000011` )
+                                                                  ( `000003 MATNR MAT-A>MAT-X` ) )
+                                        msg = `set_data( ) must report each changed field, by position` ).
+  ENDMETHOD.
+
+
+  METHOD given_many_changed_doc_order.
+    DATA(idoc) = valid_idoc( ).
+
+    idoc->find_first( 'Z1TOTAL' )->set_value( field = 'SUMME'
+                                              value = '200.00' ).
+    idoc->find_first( 'Z1ITEMTEXT' )->set_value( field = 'TDLINE'
+                                                 value = 'Fragile' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000004 TDLINE Handle with care>Fragile` )
+                                                                  ( `000008 SUMME 100.00>200.00` ) )
+                                        msg = `Changes come in document order, children included` ).
+  ENDMETHOD.
+
+
+  METHOD given_gaps_number_is_position.
+    DATA(records) = lth_idoc=>valid_records( ).
+    " SAP looks up the record of a change by its position, whatever SEGNUM the record has
+    records[ 8 ]-segnum = '000012'.
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
+                                          data   = records ).
+
+    idoc->find_first( 'Z1TOTAL' )->set_value( field = 'SUMME'
+                                              value = '200.00' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000008 SUMME 100.00>200.00` ) )
+                                        msg = `The number must be the position of the data record` ).
+  ENDMETHOD.
+
+
+  METHOD given_insert_number_stays.
+    DATA(idoc) = valid_idoc( ).
+    DATA(total) = idoc->find_first( 'Z1TOTAL' ).
+
+    idoc->add( 'Z1PARTNER' ).
+    total->set_value( field = 'SUMME'
+                      value = '200.00' ).
+
+    cl_abap_unit_assert=>assert_equals( act = total->number( )
+                                        exp = '000009'
+                                        msg = `The new partner must move the total from 8 to 9` ).
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000008 SUMME 100.00>200.00` ) )
+                                        msg = `A change must keep the number the segment was built with` ).
+  ENDMETHOD.
+
+
+  METHOD given_added_segment_no_old.
+    DATA(idoc) = valid_idoc( ).
+
+    idoc->add( 'Z1PARTNER' )->set_value( field = 'PARVW'
+                                         value = 'WE' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000000 PARVW >WE` ) )
+                                        msg = `An added segment has number 000000 and no old value` ).
+  ENDMETHOD.
+
+
+  METHOD given_removed_then_unreported.
+    DATA(idoc) = valid_idoc( ).
+    DATA(total) = idoc->find_first( 'Z1TOTAL' ).
+
+    total->set_value( field = 'SUMME'
+                      value = '200.00' ).
+    total->remove( ).
+
+    cl_abap_unit_assert=>assert_initial( act = idoc->changes( )
+                                         msg = `A segment that is gone must not be reported` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_field_then_whole_data.
+    DATA(idoc) = valid_idoc( ).
+
+    " CURCY ends at character 13 - what follows belongs to no field of the syntax
+    idoc->find_first( 'Z1HEAD' )->set_data( 'PO-4711   USD more' ).
+
+    cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
+                                        exp = VALUE string_table( ( `000001 CURCY EUR>USD` )
+                                                                  ( `000001  PO-4711   EUR>PO-4711   USD more` ) )
+                                        msg = `Content outside the fields must not get lost silently` ).
+  ENDMETHOD.
+
+
+  METHOD changes_of.
+    DATA(changes) = idoc->changes( ).
+    LOOP AT changes INTO DATA(change).
+      INSERT |{ change-original_number } { change-field_name } { change-old_value }>{ change-new_value }|
+        INTO TABLE result.
+    ENDLOOP.
   ENDMETHOD.
 
 

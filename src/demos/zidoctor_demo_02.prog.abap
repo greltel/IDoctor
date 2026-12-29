@@ -1,6 +1,6 @@
 " IDoctor demo 02 - load one IDoc, change a field in the segments that match, and save it.
-" The user needs the right to change the IDoc. In test mode nothing is saved; otherwise the IDoc
-" is saved through SAP's IDoc edit interface and the demo asks save( ) to commit.
+" In test mode nothing is saved; otherwise the IDoc is saved through SAP's IDoc edit interface
+" and the demo asks save( ) to commit.
 REPORT zidoctor_demo_02.
 
 PARAMETERS p_docnum TYPE edidc-docnum OBLIGATORY.
@@ -32,24 +32,19 @@ CLASS lcl_demo DEFINITION FINAL.
 
   PRIVATE SECTION.
     TYPES:
-      BEGIN OF ty_change,
-        segment_type TYPE edidd-segnam,
-        old_value    TYPE string,
-        new_value    TYPE string,
-      END OF ty_change.
-    TYPES ty_changes TYPE STANDARD TABLE OF ty_change WITH EMPTY KEY.
+      BEGIN OF ty_row,
+        segnum     TYPE edidd-segnum,
+        segnam     TYPE edidd-segnam,
+        field_name TYPE fieldname,
+        old_value  TYPE string,
+        new_value  TYPE string,
+      END OF ty_row.
+    TYPES ty_rows TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     CONSTANTS:
       BEGIN OF column,
         old_value TYPE lvc_fname VALUE 'OLD_VALUE',
         new_value TYPE lvc_fname VALUE 'NEW_VALUE',
       END OF column.
-    CONSTANTS:
-      BEGIN OF authority,
-        object      TYPE xuobject VALUE 'S_IDOCMONI',
-        change      TYPE activ_auth VALUE '02',
-        transaction TYPE sytcode VALUE 'WE02',
-      END OF authority.
-    CONSTANTS direction_inbound TYPE edidc-direct VALUE '2'.
 
     DATA repository TYPE REF TO zif_idoctor_repository.
 
@@ -59,12 +54,12 @@ CLASS lcl_demo DEFINITION FINAL.
       RETURNING VALUE(result) TYPE zcl_idoctor=>ty_segments
       RAISING   zcx_idoctor_error.
 
-    METHODS check_authority
-      IMPORTING control TYPE edidc
-      RAISING   zcx_idoctor_error.
-
     METHODS show
-      IMPORTING changes TYPE ty_changes.
+      IMPORTING changes TYPE zcl_idoctor=>ty_changes.
+
+    METHODS rows_of
+      IMPORTING changes       TYPE zcl_idoctor=>ty_changes
+      RETURNING VALUE(result) TYPE ty_rows.
 
     METHODS set_title
       IMPORTING columns TYPE REF TO cl_salv_columns_table
@@ -82,22 +77,15 @@ CLASS lcl_demo IMPLEMENTATION.
 
 
   METHOD run.
-    DATA changes TYPE ty_changes.
-
     DATA(idoc) = repository->load( request-docnum ).
-    " before anything is shown - the test mode lists the old values as well
-    check_authority( idoc->control( ) ).
     DATA(segments) = segments_to_change( idoc    = idoc
                                          request = request ).
     LOOP AT segments INTO DATA(segment).
-      DATA(old_value) = segment->get_value( request-field ).
       segment->set_value( field = request-field
                           value = request-new_value ).
-      INSERT VALUE #( segment_type = segment->name( )
-                      old_value    = old_value
-                      new_value    = request-new_value ) INTO TABLE changes.
     ENDLOOP.
 
+    DATA(changes) = idoc->changes( ).
     IF request-is_test = abap_false AND changes IS NOT INITIAL.
       repository->save( idoc     = idoc
                         settings = VALUE #( commit = abap_true ) ).
@@ -118,29 +106,8 @@ CLASS lcl_demo IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD check_authority.
-    " neither IDoctor nor SAP's IDoc edit interface checks authorizations - the program does:
-    " here the right to change the IDoc in WE02 (verify the values in SU21)
-    DATA(is_inbound) = xsdbool( control-direct = direction_inbound ).
-    DATA(partner) = COND edidc-sndprn( WHEN is_inbound = abap_true THEN control-sndprn
-                                       ELSE control-rcvprn ).
-    DATA(partner_type) = COND edidc-sndprt( WHEN is_inbound = abap_true THEN control-sndprt
-                                            ELSE control-rcvprt ).
-    AUTHORITY-CHECK OBJECT authority-object
-      ID 'ACTVT'   FIELD authority-change
-      ID 'EDI_DIR' FIELD control-direct
-      ID 'EDI_MES' FIELD control-mestyp
-      ID 'EDI_PRN' FIELD partner
-      ID 'EDI_PRT' FIELD partner_type
-      ID 'EDI_TCD' FIELD authority-transaction.
-    IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e065(zidoctor) WITH control-docnum.
-    ENDIF.
-  ENDMETHOD.
-
-
   METHOD show.
-    DATA(rows) = changes.
+    DATA(rows) = rows_of( changes ).
     TRY.
         cl_salv_table=>factory( IMPORTING r_salv_table = DATA(alv)
                                 CHANGING  t_table      = rows ).
@@ -156,6 +123,17 @@ CLASS lcl_demo IMPLEMENTATION.
       CATCH cx_salv_msg cx_salv_not_found INTO DATA(error).
         MESSAGE error TYPE 'S' DISPLAY LIKE 'E'.
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD rows_of.
+    " the list cannot show the reference to the segment - its name stands in for it
+    LOOP AT changes INTO DATA(change).
+      DATA(row) = CORRESPONDING ty_row( change ).
+      row-segnum = change-original_number.
+      row-segnam = change-segment->name( ).
+      INSERT row INTO TABLE result.
+    ENDLOOP.
   ENDMETHOD.
 
 

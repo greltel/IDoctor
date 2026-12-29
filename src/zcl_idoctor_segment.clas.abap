@@ -174,8 +174,24 @@ CLASS zcl_idoctor_segment DEFINITION
     DATA parent_segment TYPE REF TO zcl_idoctor_segment.
     DATA child_segments TYPE zcl_idoctor=>ty_segments.
     DATA sdata TYPE edidd-sdata.
+    " position of the data record the segment was built from; 000000 for an added segment
+    DATA original_number TYPE edidd-segnum.
+    " data before the first write; not bound until then, so that only written segments pay for it
+    DATA original_data TYPE REF TO edidd-sdata.
     " set by the IDoc when the segment is removed - the segments below it go with it
     DATA is_removed TYPE abap_bool.
+
+    " called by zcl_idoctor
+    METHODS changes
+      RETURNING VALUE(result) TYPE zcl_idoctor=>ty_changes ##CALLED.
+
+    METHODS change
+      IMPORTING field_name    TYPE zcl_idoctor=>ty_field_name OPTIONAL
+                old_value     TYPE csequence
+                new_value     TYPE csequence
+      RETURNING VALUE(result) TYPE zcl_idoctor=>ty_change.
+
+    METHODS keep_original.
 
     METHODS collect
       IMPORTING query   TYPE zcl_idoctor=>ty_query
@@ -233,6 +249,7 @@ CLASS ZCL_IDOCTOR_SEGMENT IMPLEMENTATION.
       RAISE EXCEPTION TYPE zcx_idoctor_error
         MESSAGE e007(zidoctor) WITH content field_definition-field_name length_text.
     ENDIF.
+    keep_original( ).
     sdata+field_definition-offset(field_definition-length) = content.
     self = me.
   ENDMETHOD.
@@ -249,6 +266,7 @@ CLASS ZCL_IDOCTOR_SEGMENT IMPLEMENTATION.
   METHOD set_data.
     root->check_data_type( data       = data
                            definition = definition ).
+    keep_original( ).
     sdata = data.
     self = me.
   ENDMETHOD.
@@ -292,6 +310,44 @@ CLASS ZCL_IDOCTOR_SEGMENT IMPLEMENTATION.
 
   METHOD remove.
     root->remove_segment( me ).
+  ENDMETHOD.
+
+
+  METHOD keep_original.
+    IF original_data IS NOT BOUND.
+      original_data = NEW #( sdata ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD changes.
+    IF original_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    " takes over every field found changed - what still differs at the end belongs to no field
+    DATA(explained) = original_data->*.
+    DATA(fields) = root->fields_in_order( definition-segment_type ).
+    LOOP AT fields INTO DATA(field).
+      IF explained+field-offset(field-length) <> sdata+field-offset(field-length).
+        INSERT change( field_name = field-field_name
+                       old_value  = explained+field-offset(field-length)
+                       new_value  = sdata+field-offset(field-length) ) INTO TABLE result.
+        explained+field-offset(field-length) = sdata+field-offset(field-length).
+      ENDIF.
+    ENDLOOP.
+    IF explained <> sdata.
+      INSERT change( old_value = original_data->*
+                     new_value = sdata ) INTO TABLE result.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD change.
+    result = VALUE #( segment         = me
+                      original_number = original_number
+                      field_name      = field_name
+                      old_value       = old_value
+                      new_value       = new_value ).
   ENDMETHOD.
 
 
