@@ -1010,6 +1010,10 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
   METHOD control_xml.
     DATA(newline) = cl_abap_char_utilities=>newline.
     DATA(control) = flat_control( ).
+    IF control_record-docnum IS INITIAL.
+      " text in EDI_DC40, but the zeros of an initial IDoc number are no content
+      CLEAR control-docnum.
+    ENDIF.
     DATA(structure) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_data( control ) ).
     " the control record is character-like, so each field is a slice of its fixed-length line
     DATA(line) = fixed_width( record = control
@@ -1018,11 +1022,12 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     INSERT |{ indentation( level ) }<{ control_record_name } SEGMENT="1">{ newline }| INTO TABLE xml_lines.
     LOOP AT structure->components INTO DATA(component).
       DATA(length) = component-length / cl_abap_char_utilities=>charsize.
-      DATA(value) = condense( val = substring( val = line
-                                               off = offset
-                                               len = length )
-                              del = ` ` ).
-      IF value CN ` 0`.
+      DATA(value) = shift_right( val = substring( val = line
+                                                  off = offset
+                                                  len = length )
+                                 sub = ` ` ).
+      " in a text field zeros are content; an initial date or time consists of zeros
+      IF value IS NOT INITIAL AND ( component-type_kind = cl_abap_typedescr=>typekind_char OR value CN `0` ).
         INSERT xml_element( name  = component-name
                             value = value
                             level = level + 1 ) INTO TABLE xml_lines.
