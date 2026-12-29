@@ -182,6 +182,11 @@ CLASS ZCL_IDOCTOR_REPOSITORY IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD zif_idoctor_repository~read_status_records.
+    CLEAR result.
+  ENDMETHOD.
+
+
   METHOD zif_idoctor_repository~save.
     DATA(docnum) = idoc->control( )-docnum.
     IF docnum IS INITIAL.
