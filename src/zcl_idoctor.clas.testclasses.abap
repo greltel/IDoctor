@@ -100,6 +100,8 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_trailing_blanks_find_hit FOR TESTING RAISING cx_static_check.
     METHODS given_no_digits_number_raises FOR TESTING RAISING cx_static_check.
     METHODS given_long_number_then_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_inner_blanks_xml_keeps FOR TESTING RAISING cx_static_check.
+    METHODS given_zeros_in_text_xml_keeps FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -800,6 +802,32 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                             exp = '016'
                                             msg = `Wrong error - expected: no segment with that number` ).
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_inner_blanks_xml_keeps.
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax  = lth_idoc=>syntax( )
+                                          data    = lth_idoc=>valid_records( )
+                                          control = VALUE #( arckey = 'FILE  A   B' ) ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml CS `<ARCKEY>FILE  A   B</ARCKEY>` )
+                                      msg = `Blanks inside a control field must be written as they are` ).
+  ENDMETHOD.
+
+
+  METHOD given_zeros_in_text_xml_keeps.
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax  = lth_idoc=>syntax( )
+                                          data    = lth_idoc=>valid_records( )
+                                          control = VALUE #( mescod = '000' ) ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml CS `<MESCOD>000</MESCOD>` )
+                                      msg = `Zeros in a text field are content` ).
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml NS `<CREDAT>` AND xml NS `<DOCNUM>` )
+                                      msg = `An initial date and an initial IDoc number must stay out` ).
   ENDMETHOD.
 
 
