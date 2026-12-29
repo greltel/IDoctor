@@ -118,6 +118,10 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_added_segment_no_old FOR TESTING RAISING cx_static_check.
     METHODS given_removed_then_unreported FOR TESTING RAISING cx_static_check.
     METHODS given_no_field_then_whole_data FOR TESTING RAISING cx_static_check.
+    METHODS given_control_create_keeps_it FOR TESTING RAISING cx_static_check.
+    METHODS given_control_records_carry_it FOR TESTING RAISING cx_static_check.
+    METHODS given_control_xml_has_receiver FOR TESTING RAISING cx_static_check.
+    METHODS given_other_type_create_raises FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -1096,6 +1100,59 @@ CLASS ltc_idoctor IMPLEMENTATION.
       INSERT |{ change-original_number } { change-field_name } { change-old_value }>{ change-new_value }|
         INTO TABLE result.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD given_control_create_keeps_it.
+    DATA(idoc) = zcl_idoctor=>create( syntax  = lth_idoc=>syntax( )
+                                      control = VALUE #( mestyp = 'ORDERS'
+                                                         rcvprt = 'LS'
+                                                         rcvprn = 'PARTNER01' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = idoc->control( )
+                                        exp = VALUE edidc( idoctp = 'ZTEST_ORDERS'
+                                                           mestyp = 'ORDERS'
+                                                           rcvprt = 'LS'
+                                                           rcvprn = 'PARTNER01' )
+                                        msg = `The control record must stay as given, with the type of the syntax` ).
+  ENDMETHOD.
+
+
+  METHOD given_control_records_carry_it.
+    DATA(idoc) = zcl_idoctor=>create( syntax  = lth_idoc=>syntax( )
+                                      control = VALUE #( mandt  = '100'
+                                                         docnum = '0000000000004711' ) ).
+    idoc->add( 'Z1HEAD' ).
+
+    DATA(records) = idoc->to_edidd( ).
+
+    cl_abap_unit_assert=>assert_equals( act = |{ records[ 1 ]-mandt } { records[ 1 ]-docnum }|
+                                        exp = `100 0000000000004711`
+                                        msg = `The data records must take client and number from the control record` ).
+  ENDMETHOD.
+
+
+  METHOD given_control_xml_has_receiver.
+    DATA(idoc) = zcl_idoctor=>create( syntax  = lth_idoc=>syntax( )
+                                      control = VALUE #( mestyp = 'ORDERS'
+                                                         rcvprn = 'PARTNER01' ) ).
+
+    cl_abap_unit_assert=>assert_char_cp( act = idoc->to_xml( )
+                                         exp = `*<MESTYP>ORDERS</MESTYP>*<RCVPRN>PARTNER01</RCVPRN>*`
+                                         msg = `The XML of a new IDoc must say what it is and who gets it` ).
+  ENDMETHOD.
+
+
+  METHOD given_other_type_create_raises.
+    TRY.
+        zcl_idoctor=>create( syntax  = lth_idoc=>syntax( )
+                             control = VALUE #( idoctp = 'ORDERS05' ) ).
+        cl_abap_unit_assert=>fail( msg = `A control record of another IDoc type must be rejected` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '010'
+                                            msg = `Wrong error - expected: IDoc type does not match` ).
+    ENDTRY.
   ENDMETHOD.
 
 

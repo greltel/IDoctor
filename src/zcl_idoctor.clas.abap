@@ -106,13 +106,18 @@ CLASS zcl_idoctor DEFINITION
       IMPORTING syntax  TYPE ty_syntax
                 control TYPE edidc.
 
-    "! Creates an IDoc without segments, e.g. to build EDIDD records from scratch.
+    "! Creates an IDoc without segments, e.g. to build an IDoc that a program sends.
     "!
-    "! @parameter syntax | Syntax of the IDoc type, e.g. from zif_idoctor_repository~read_syntax( )
-    "! @parameter result | Empty IDoc; its control record carries IDoc type and extension
-    "! @raising zcx_idoctor_error | The syntax contains no segments
+    "! @parameter syntax  | Syntax of the IDoc type, e.g. from zif_idoctor_repository~read_syntax( )
+    "! @parameter control | Control record, e.g. with message type and receiver; when its IDoc type is
+    "!                     filled it must match the syntax. IDoc type and extension need not be
+    "!                     filled, they come from the syntax
+    "! @parameter result  | Empty IDoc
+    "! @raising zcx_idoctor_error | The syntax contains no segments, or the control record belongs to
+    "!                             another IDoc type
     CLASS-METHODS create
       IMPORTING syntax        TYPE ty_syntax
+                control       TYPE edidc OPTIONAL
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
       RAISING   zcx_idoctor_error.
 
@@ -532,17 +537,16 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
   METHOD create.
     check_syntax( syntax ).
-    result = NEW zcl_idoctor( syntax  = syntax
-                              control = VALUE #( ) ).
-  ENDMETHOD.
-
-
-  METHOD from_edidd.
-    check_syntax( syntax ).
     check_control( syntax  = syntax
                    control = control ).
     result = NEW zcl_idoctor( syntax  = syntax
                               control = control ).
+  ENDMETHOD.
+
+
+  METHOD from_edidd.
+    result = create( syntax  = syntax
+                     control = control ).
     result->take_over( data ).
   ENDMETHOD.
 
