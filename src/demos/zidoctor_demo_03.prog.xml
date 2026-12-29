@@ -23,6 +23,12 @@
      <LENGTH>16</LENGTH>
     </item>
     <item>
+     <ID>I</ID>
+     <KEY>003</KEY>
+     <ENTRY>Reason</ENTRY>
+     <LENGTH>16</LENGTH>
+    </item>
+    <item>
      <ID>R</ID>
      <ENTRY>IDoctor demo 03: fix IDocs in error status in bulk</ENTRY>
      <LENGTH>50</LENGTH>
