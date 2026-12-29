@@ -95,6 +95,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_numbered_remove_renumber FOR TESTING RAISING cx_static_check.
     METHODS given_removed_parent_child_out FOR TESTING RAISING cx_static_check.
     METHODS given_badi_table_then_tree FOR TESTING RAISING cx_static_check.
+    METHODS given_no_control_number_kept FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -724,6 +725,25 @@ CLASS ltc_idoctor IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = idoc->find_first( 'Z1ITEM' )->get_value( 'MATNR' )
                                         exp = `MAT-A`
                                         msg = `SDATA must be taken over by name, not by position` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_control_number_kept.
+    DATA(records) = lth_idoc=>valid_records( ).
+    LOOP AT records ASSIGNING FIELD-SYMBOL(<record>).
+      <record>-mandt = '100'.
+      <record>-docnum = '0000000000004711'.
+    ENDLOOP.
+
+    DATA(changed) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
+                                             data   = records )->to_edidd( ).
+
+    cl_abap_unit_assert=>assert_equals( act = changed[ 8 ]-docnum
+                                        exp = '0000000000004711'
+                                        msg = `Inbound processing selects segments by DOCNUM - it must survive` ).
+    cl_abap_unit_assert=>assert_equals( act = changed[ 8 ]-mandt
+                                        exp = '100'
+                                        msg = `MANDT must survive like DOCNUM` ).
   ENDMETHOD.
 
 
