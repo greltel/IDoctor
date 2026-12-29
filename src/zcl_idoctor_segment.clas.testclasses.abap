@@ -70,6 +70,7 @@ CLASS ltc_segment DEFINITION FINAL FOR TESTING
     METHODS when_added_then_renumbered FOR TESTING RAISING cx_static_check.
     METHODS given_removed_number_raises FOR TESTING RAISING cx_static_check.
     METHODS when_found_below_without_type FOR TESTING RAISING cx_static_check.
+    METHODS given_trailing_blanks_set_fits FOR TESTING RAISING cx_static_check.
 ENDCLASS.
 
 
@@ -101,6 +102,16 @@ CLASS ltc_segment IMPLEMENTATION.
                                             exp = '007'
                                             msg = `Wrong error - expected: value does not fit` ).
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_trailing_blanks_set_fits.
+    item->set_value( field = 'POSNR'
+                     value = `000010  ` ).
+
+    cl_abap_unit_assert=>assert_equals( act = item->get_value( 'POSNR' )
+                                        exp = `000010`
+                                        msg = `Trailing blanks must not make a value too long` ).
   ENDMETHOD.
 
 

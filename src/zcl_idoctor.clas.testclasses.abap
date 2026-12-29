@@ -97,6 +97,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_badi_table_then_tree FOR TESTING RAISING cx_static_check.
     METHODS given_no_control_number_kept FOR TESTING RAISING cx_static_check.
     METHODS given_cr_lf_flat_uses_it FOR TESTING RAISING cx_static_check.
+    METHODS given_trailing_blanks_find_hit FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -756,6 +757,19 @@ CLASS ltc_idoctor IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = strlen( file )
                                         exp = 524 + 8 * 1063 + 9 * 2
                                         msg = `Each of the nine records must end in CR LF` ).
+  ENDMETHOD.
+
+
+  METHOD given_trailing_blanks_find_hit.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(items) = idoc->find_all( name  = 'Z1ITEM'
+                                  field = 'MATNR'
+                                  value = `MAT-B   ` ).
+
+    cl_abap_unit_assert=>assert_equals( act = lines( items )
+                                        exp = 1
+                                        msg = `Trailing blanks of a string must not prevent a match` ).
   ENDMETHOD.
 
 
