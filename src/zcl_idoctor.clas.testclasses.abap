@@ -98,6 +98,8 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_no_control_number_kept FOR TESTING RAISING cx_static_check.
     METHODS given_cr_lf_flat_uses_it FOR TESTING RAISING cx_static_check.
     METHODS given_trailing_blanks_find_hit FOR TESTING RAISING cx_static_check.
+    METHODS given_no_digits_number_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_long_number_then_raises FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -770,6 +772,34 @@ CLASS ltc_idoctor IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = lines( items )
                                         exp = 1
                                         msg = `Trailing blanks of a string must not prevent a match` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_digits_number_raises.
+    DATA(idoc) = valid_idoc( ).
+
+    TRY.
+        idoc->find_by_number( `A2` ).
+        cl_abap_unit_assert=>fail( msg = `A text that is no number must not lead to segment 2` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '016'
+                                            msg = `Wrong error - expected: no segment with that number` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_long_number_then_raises.
+    DATA(idoc) = valid_idoc( ).
+
+    TRY.
+        idoc->find_by_number( `1000002` ).
+        cl_abap_unit_assert=>fail( msg = `A number of seven digits must not be cut to segment 2` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '016'
+                                            msg = `Wrong error - expected: no segment with that number` ).
+    ENDTRY.
   ENDMETHOD.
 
 
