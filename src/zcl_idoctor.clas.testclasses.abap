@@ -113,7 +113,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_value_set_back_no_change FOR TESTING RAISING cx_static_check.
     METHODS when_data_set_then_each_field FOR TESTING RAISING cx_static_check.
     METHODS given_many_changed_doc_order FOR TESTING RAISING cx_static_check.
-    METHODS given_segnum_change_carries_it FOR TESTING RAISING cx_static_check.
+    METHODS given_gaps_number_is_position FOR TESTING RAISING cx_static_check.
     METHODS given_insert_number_stays FOR TESTING RAISING cx_static_check.
     METHODS given_added_segment_no_old FOR TESTING RAISING cx_static_check.
     METHODS given_removed_then_unreported FOR TESTING RAISING cx_static_check.
@@ -1019,9 +1019,9 @@ CLASS ltc_idoctor IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD given_segnum_change_carries_it.
+  METHOD given_gaps_number_is_position.
     DATA(records) = lth_idoc=>valid_records( ).
-    " as a BAdI may hand it over: the numbers of the records have gaps
+    " SAP looks up the record of a change by its position, whatever SEGNUM the record has
     records[ 8 ]-segnum = '000012'.
     DATA(idoc) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
                                           data   = records ).
@@ -1030,8 +1030,8 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                               value = '200.00' ).
 
     cl_abap_unit_assert=>assert_equals( act = changes_of( idoc )
-                                        exp = VALUE string_table( ( `000012 SUMME 100.00>200.00` ) )
-                                        msg = `The number must be the SEGNUM of the data record` ).
+                                        exp = VALUE string_table( ( `000008 SUMME 100.00>200.00` ) )
+                                        msg = `The number must be the position of the data record` ).
   ENDMETHOD.
 
 

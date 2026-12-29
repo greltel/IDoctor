@@ -83,9 +83,8 @@ CLASS zcl_idoctor DEFINITION
       "! A field whose content is no longer what the IDoc was built with, as changes( ) reports it
       BEGIN OF ty_change,
         segment         TYPE REF TO zcl_idoctor_segment,
-        "! SEGNUM of the data record the segment was built from - its position where the record
-        "! leaves SEGNUM open; 000000 for a segment that was added since. Unlike number( ) of the
-        "! segment it does not move when segments are added or removed
+        "! Number the segment had when the IDoc was built, i.e. its position in the data records;
+        "! 000000 for a segment that was added since. number( ) of the segment gives the number now
         original_number TYPE edidd-segnum,
         "! Initial when the change lies outside the fields the syntax knows - the values are then
         "! the whole segment data
@@ -365,6 +364,10 @@ CLASS zcl_idoctor DEFINITION
       RETURNING VALUE(result) TYPE ty_field_definition
       RAISING   zcx_idoctor_error.
 
+    METHODS fields_in_order
+      IMPORTING segment_type  TYPE ty_segment_type
+      RETURNING VALUE(result) TYPE ty_field_definitions_by_offset.
+
     METHODS query_for
       IMPORTING name          TYPE ty_segment_type
                 field         TYPE ty_field_name
@@ -590,7 +593,11 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
 
   METHOD changes.
-    CLEAR result.
+    refresh_numbering( ).
+    LOOP AT numbering-ordered INTO DATA(segment).
+      DATA(segment_changes) = segment->changes( ).
+      INSERT LINES OF segment_changes INTO TABLE result.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -700,7 +707,7 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     DATA parent TYPE REF TO zcl_idoctor_segment.
 
     LOOP AT data INTO record.
-      DATA(record_number) = |{ sy-tabix }|.
+      DATA(position) = sy-tabix.
       take_number( record ).
       DATA(definition) = definition_of( record-segnam ).
       " the path holds the previous segment and its ancestors; the parent is the nearest one of the parent type
@@ -711,11 +718,13 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
         parent = path[ lines( path ) ].
       ENDIF.
       IF definition-parent_type IS NOT INITIAL AND parent IS NOT BOUND.
+        DATA(record_number) = |{ position }|.
         RAISE EXCEPTION TYPE zcx_idoctor_error
           MESSAGE e002(zidoctor) WITH record_number definition-segment_type definition-parent_type.
       ENDIF.
       DATA(segment) = new_segment( definition = definition
                                    parent     = parent ).
+      segment->original_number = position.
       segment->sdata = record-sdata.
       DATA(siblings) = children_of( parent ).
       INSERT segment INTO TABLE siblings->*.
@@ -762,6 +771,12 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     IF result IS INITIAL.
       RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e006(zidoctor) WITH name segment_type.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD fields_in_order.
+    result = VALUE #( FOR syntax_field IN syntax-fields WHERE ( segment_type = segment_type )
+                      ( syntax_field ) ).
   ENDMETHOD.
 
 
@@ -1073,9 +1088,7 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
 
   METHOD fields_xml.
-    DATA(fields) = VALUE ty_field_definitions_by_offset(
-                     FOR syntax_field IN syntax-fields WHERE ( segment_type = segment->definition-segment_type )
-                     ( syntax_field ) ).
+    DATA(fields) = fields_in_order( segment->definition-segment_type ).
     LOOP AT fields INTO DATA(field).
       DATA(value) = CONV string( segment->sdata+field-offset(field-length) ).
       IF value IS NOT INITIAL.
