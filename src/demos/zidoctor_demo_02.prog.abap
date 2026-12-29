@@ -32,12 +32,14 @@ CLASS lcl_demo DEFINITION FINAL.
 
   PRIVATE SECTION.
     TYPES:
-      BEGIN OF ty_change,
-        segment_type TYPE edidd-segnam,
-        old_value    TYPE string,
-        new_value    TYPE string,
-      END OF ty_change.
-    TYPES ty_changes TYPE STANDARD TABLE OF ty_change WITH EMPTY KEY.
+      BEGIN OF ty_row,
+        segnum     TYPE edidd-segnum,
+        segnam     TYPE edidd-segnam,
+        field_name TYPE fieldname,
+        old_value  TYPE string,
+        new_value  TYPE string,
+      END OF ty_row.
+    TYPES ty_rows TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     CONSTANTS:
       BEGIN OF column,
         old_value TYPE lvc_fname VALUE 'OLD_VALUE',
@@ -53,7 +55,11 @@ CLASS lcl_demo DEFINITION FINAL.
       RAISING   zcx_idoctor_error.
 
     METHODS show
-      IMPORTING changes TYPE ty_changes.
+      IMPORTING changes TYPE zcl_idoctor=>ty_changes.
+
+    METHODS rows_of
+      IMPORTING changes       TYPE zcl_idoctor=>ty_changes
+      RETURNING VALUE(result) TYPE ty_rows.
 
     METHODS set_title
       IMPORTING columns TYPE REF TO cl_salv_columns_table
@@ -71,20 +77,15 @@ CLASS lcl_demo IMPLEMENTATION.
 
 
   METHOD run.
-    DATA changes TYPE ty_changes.
-
     DATA(idoc) = repository->load( request-docnum ).
     DATA(segments) = segments_to_change( idoc    = idoc
                                          request = request ).
     LOOP AT segments INTO DATA(segment).
-      DATA(old_value) = segment->get_value( request-field ).
       segment->set_value( field = request-field
                           value = request-new_value ).
-      INSERT VALUE #( segment_type = segment->name( )
-                      old_value    = old_value
-                      new_value    = request-new_value ) INTO TABLE changes.
     ENDLOOP.
 
+    DATA(changes) = idoc->changes( ).
     IF request-is_test = abap_false AND changes IS NOT INITIAL.
       repository->save( idoc     = idoc
                         settings = VALUE #( commit = abap_true ) ).
@@ -106,7 +107,7 @@ CLASS lcl_demo IMPLEMENTATION.
 
 
   METHOD show.
-    DATA(rows) = changes.
+    DATA(rows) = rows_of( changes ).
     TRY.
         cl_salv_table=>factory( IMPORTING r_salv_table = DATA(alv)
                                 CHANGING  t_table      = rows ).
@@ -122,6 +123,17 @@ CLASS lcl_demo IMPLEMENTATION.
       CATCH cx_salv_msg cx_salv_not_found INTO DATA(error).
         MESSAGE error TYPE 'S' DISPLAY LIKE 'E'.
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD rows_of.
+    " the list cannot show the reference to the segment - its name stands in for it
+    LOOP AT changes INTO DATA(change).
+      DATA(row) = CORRESPONDING ty_row( change ).
+      row-segnum = change-original_number.
+      row-segnam = change-segment->name( ).
+      INSERT row INTO TABLE result.
+    ENDLOOP.
   ENDMETHOD.
 
 
