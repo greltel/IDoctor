@@ -94,6 +94,19 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_numbered_insert_renumber FOR TESTING RAISING cx_static_check.
     METHODS given_numbered_remove_renumber FOR TESTING RAISING cx_static_check.
     METHODS given_removed_parent_child_out FOR TESTING RAISING cx_static_check.
+    METHODS given_badi_table_then_tree FOR TESTING RAISING cx_static_check.
+    METHODS given_no_control_number_kept FOR TESTING RAISING cx_static_check.
+    METHODS given_cr_lf_flat_uses_it FOR TESTING RAISING cx_static_check.
+    METHODS given_trailing_blanks_find_hit FOR TESTING RAISING cx_static_check.
+    METHODS given_no_digits_number_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_long_number_then_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_inner_blanks_xml_keeps FOR TESTING RAISING cx_static_check.
+    METHODS given_zeros_in_text_xml_keeps FOR TESTING RAISING cx_static_check.
+    METHODS given_type_absent_first_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_no_syntax_build_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_own_type_add_goes_behind FOR TESTING RAISING cx_static_check.
+    METHODS given_no_head_then_names_idoc FOR TESTING RAISING cx_static_check.
+    METHODS when_xml_then_whole_document FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -706,6 +719,205 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                             exp = '011'
                                             msg = `Wrong error - expected: no longer part of the IDoc` ).
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_badi_table_then_tree.
+    " BAdIs IDOC_DATA_MAPPER and IDOC_DATA_INSERT hand over the data records with line type EDID4
+    DATA badi_records TYPE STANDARD TABLE OF edid4 WITH EMPTY KEY.
+    badi_records = CORRESPONDING #( lth_idoc=>valid_records( ) ).
+
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
+                                          data   = badi_records ).
+
+    cl_abap_unit_assert=>assert_equals( act = numbering_of( idoc->to_edidd( ) )
+                                        exp = numbering_of( valid_idoc( )->to_edidd( ) )
+                                        msg = `Records of a BAdI must give the same tree as those of a user exit` ).
+    cl_abap_unit_assert=>assert_equals( act = idoc->find_first( 'Z1ITEM' )->get_value( 'MATNR' )
+                                        exp = `MAT-A`
+                                        msg = `SDATA must be taken over by name, not by position` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_control_number_kept.
+    DATA(records) = lth_idoc=>valid_records( ).
+    LOOP AT records ASSIGNING FIELD-SYMBOL(<record>).
+      <record>-mandt = '100'.
+      <record>-docnum = '0000000000004711'.
+    ENDLOOP.
+
+    DATA(changed) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
+                                             data   = records )->to_edidd( ).
+
+    cl_abap_unit_assert=>assert_equals( act = changed[ 8 ]-docnum
+                                        exp = '0000000000004711'
+                                        msg = `Inbound processing selects segments by DOCNUM - it must survive` ).
+    cl_abap_unit_assert=>assert_equals( act = changed[ 8 ]-mandt
+                                        exp = '100'
+                                        msg = `MANDT must survive like DOCNUM` ).
+  ENDMETHOD.
+
+
+  METHOD given_cr_lf_flat_uses_it.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(file) = idoc->to_flat_file( cl_abap_char_utilities=>cr_lf ).
+
+    cl_abap_unit_assert=>assert_equals( act = strlen( file )
+                                        exp = 524 + 8 * 1063 + 9 * 2
+                                        msg = `Each of the nine records must end in CR LF` ).
+  ENDMETHOD.
+
+
+  METHOD given_trailing_blanks_find_hit.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(items) = idoc->find_all( name  = 'Z1ITEM'
+                                  field = 'MATNR'
+                                  value = `MAT-B   ` ).
+
+    cl_abap_unit_assert=>assert_equals( act = lines( items )
+                                        exp = 1
+                                        msg = `Trailing blanks of a string must not prevent a match` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_digits_number_raises.
+    DATA(idoc) = valid_idoc( ).
+
+    TRY.
+        idoc->find_by_number( `A2` ).
+        cl_abap_unit_assert=>fail( msg = `A text that is no number must not lead to segment 2` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '016'
+                                            msg = `Wrong error - expected: no segment with that number` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_long_number_then_raises.
+    DATA(idoc) = valid_idoc( ).
+
+    TRY.
+        idoc->find_by_number( `1000002` ).
+        cl_abap_unit_assert=>fail( msg = `A number of seven digits must not be cut to segment 2` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '016'
+                                            msg = `Wrong error - expected: no segment with that number` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_inner_blanks_xml_keeps.
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax  = lth_idoc=>syntax( )
+                                          data    = lth_idoc=>valid_records( )
+                                          control = VALUE #( arckey = 'FILE  A   B' ) ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml CS `<ARCKEY>FILE  A   B</ARCKEY>` )
+                                      msg = `Blanks inside a control field must be written as they are` ).
+  ENDMETHOD.
+
+
+  METHOD given_zeros_in_text_xml_keeps.
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax  = lth_idoc=>syntax( )
+                                          data    = lth_idoc=>valid_records( )
+                                          control = VALUE #( mescod = '000' ) ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml CS `<MESCOD>000</MESCOD>` )
+                                      msg = `Zeros in a text field are content` ).
+    cl_abap_unit_assert=>assert_true( act = xsdbool( xml NS `<CREDAT>` AND xml NS `<DOCNUM>` )
+                                      msg = `An initial date and an initial IDoc number must stay out` ).
+  ENDMETHOD.
+
+
+  METHOD given_type_absent_first_raises.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+
+    TRY.
+        idoc->find_first( 'Z1TOTAL' ).
+        cl_abap_unit_assert=>fail( msg = `find_first( ) without such a segment must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '015'
+                                            msg = `Wrong error - expected: no segment of that type` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_no_syntax_build_raises.
+    DATA syntax TYPE zcl_idoctor=>ty_syntax.
+
+    TRY.
+        zcl_idoctor=>from_edidd( syntax = syntax
+                                 data   = lth_idoc=>valid_records( ) ).
+        cl_abap_unit_assert=>fail( msg = `Records without a syntax must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '013'
+                                            msg = `Wrong error - expected: the syntax has no segments` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_own_type_add_goes_behind.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(partner) = idoc->add( 'Z1PARTNER' ).
+
+    DATA(segments) = idoc->segments( ).
+    cl_abap_unit_assert=>assert_equals( act = segments[ 3 ]
+                                        exp = partner
+                                        msg = `A second partner must go behind the first and before the items` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_head_then_names_idoc.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+
+    DATA(findings) = idoc->validate( ).
+
+    cl_abap_unit_assert=>assert_equals( act = findings[ 1 ]-msgv3
+                                        exp = 'ZTEST_ORDERS'
+                                        msg = `A finding on the top level must name the IDoc type` ).
+  ENDMETHOD.
+
+
+  METHOD when_xml_then_whole_document.
+    DATA(idoc) = zcl_idoctor=>create( lth_idoc=>syntax( ) ).
+    DATA(item) = idoc->add( 'Z1ITEM' ).
+    item->set_value( field = 'POSNR'
+                     value = '000010' ).
+    item->add( 'Z1SCHEDULE' )->set_value( field = 'EDATU'
+                                          value = '20261231' ).
+
+    DATA(xml) = idoc->to_xml( ).
+
+    DATA(newline) = cl_abap_char_utilities=>newline.
+    DATA(expected) = VALUE string_table( ( `<?xml version="1.0"?>` )
+                                         ( `<ZTEST_ORDERS>` )
+                                         ( `  <IDOC BEGIN="1">` )
+                                         ( `    <EDI_DC40 SEGMENT="1">` )
+                                         ( `      <TABNAM>EDI_DC40</TABNAM>` )
+                                         ( `      <IDOCTYP>ZTEST_ORDERS</IDOCTYP>` )
+                                         ( `    </EDI_DC40>` )
+                                         ( `    <Z1ITEM SEGMENT="1">` )
+                                         ( `      <POSNR>000010</POSNR>` )
+                                         ( `      <Z1SCHEDULE SEGMENT="1">` )
+                                         ( `        <EDATU>20261231</EDATU>` )
+                                         ( `      </Z1SCHEDULE>` )
+                                         ( `    </Z1ITEM>` )
+                                         ( `  </IDOC>` )
+                                         ( `</ZTEST_ORDERS>` ) ).
+    cl_abap_unit_assert=>assert_equals( act = xml
+                                        exp = |{ concat_lines_of( table = expected
+                                                                  sep   = newline ) }{ newline }|
+                                        msg = `The document must have the envelope and the nesting of an XML port` ).
   ENDMETHOD.
 
 

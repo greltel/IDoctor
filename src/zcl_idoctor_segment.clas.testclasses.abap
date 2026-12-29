@@ -47,6 +47,12 @@ CLASS ltc_segment DEFINITION FINAL FOR TESTING
         quantity TYPE i,
       END OF ty_not_character_like.
 
+    TYPES:
+      BEGIN OF ty_with_table,
+        posnr TYPE c LENGTH 6,
+        texts TYPE string_table,
+      END OF ty_with_table.
+
     DATA idoc TYPE REF TO zcl_idoctor.
     DATA item TYPE REF TO zcl_idoctor_segment.
 
@@ -70,6 +76,17 @@ CLASS ltc_segment DEFINITION FINAL FOR TESTING
     METHODS when_added_then_renumbered FOR TESTING RAISING cx_static_check.
     METHODS given_removed_number_raises FOR TESTING RAISING cx_static_check.
     METHODS when_found_below_without_type FOR TESTING RAISING cx_static_check.
+    METHODS given_trailing_blanks_set_fits FOR TESTING RAISING cx_static_check.
+    METHODS when_idoc_asked_then_root FOR TESTING RAISING cx_static_check.
+    METHODS given_removed_insert_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_removed_remove_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_wrong_parent_ins_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_max_reached_ins_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_total_before_item_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_wrong_parent_text_ok FOR TESTING RAISING cx_static_check.
+    METHODS given_table_in_data_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_1000_characters_then_fit FOR TESTING RAISING cx_static_check.
+    METHODS given_other_type_read_raises FOR TESTING RAISING cx_static_check.
 ENDCLASS.
 
 
@@ -100,6 +117,140 @@ CLASS ltc_segment IMPLEMENTATION.
         cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
                                             exp = '007'
                                             msg = `Wrong error - expected: value does not fit` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_trailing_blanks_set_fits.
+    item->set_value( field = 'POSNR'
+                     value = `000010  ` ).
+
+    cl_abap_unit_assert=>assert_equals( act = item->get_value( 'POSNR' )
+                                        exp = `000010`
+                                        msg = `Trailing blanks must not make a value too long` ).
+  ENDMETHOD.
+
+
+  METHOD when_idoc_asked_then_root.
+    cl_abap_unit_assert=>assert_equals( act = item->idoc( )
+                                        exp = idoc
+                                        msg = `A segment must know the IDoc it belongs to` ).
+  ENDMETHOD.
+
+
+  METHOD given_removed_insert_raises.
+    item->remove( ).
+
+    TRY.
+        item->insert_after( 'Z1ITEM' ).
+        cl_abap_unit_assert=>fail( msg = `Nothing must be inserted next to a removed segment` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '011'
+                                            msg = `Wrong error - expected: no longer part of the IDoc` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_removed_remove_raises.
+    item->remove( ).
+
+    TRY.
+        item->remove( ).
+        cl_abap_unit_assert=>fail( msg = `A segment must not be removed twice` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '011'
+                                            msg = `Wrong error - expected: no longer part of the IDoc` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_wrong_parent_ins_raises.
+    TRY.
+        item->insert_after( 'Z1ITEMTEXT' ).
+        cl_abap_unit_assert=>fail( msg = `An item text must not go to the top level` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '003'
+                                            msg = `Wrong error - expected: belongs under another parent` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_max_reached_ins_raises.
+    DATA(schedule) = item->add( 'Z1SCHEDULE' ).
+
+    TRY.
+        schedule->insert_after( 'Z1SCHEDULE' ).
+        cl_abap_unit_assert=>fail( msg = `A second schedule line must be rejected - the syntax allows one` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '004'
+                                            msg = `Wrong error - expected: at most 1 allowed` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_total_before_item_raises.
+    TRY.
+        item->insert_before( 'Z1TOTAL' ).
+        cl_abap_unit_assert=>fail( msg = `The total must not go in front of an item` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '005'
+                                            msg = `Wrong error - expected: ordered differently` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_wrong_parent_text_ok.
+    TRY.
+        item->add( 'Z1TOTAL' ).
+        cl_abap_unit_assert=>fail( msg = `A top-level segment must not go under an item` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_true( act = xsdbool( error->get_text( ) CS 'ZTEST_ORDERS' )
+                                          msg = `The text must name the IDoc type as the right parent` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_table_in_data_raises.
+    DATA with_table TYPE ty_with_table.
+
+    TRY.
+        item->set_data( with_table ).
+        cl_abap_unit_assert=>fail( msg = `A structure with a table must be rejected` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '008'
+                                            msg = `Wrong error - expected: type does not fit` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_1000_characters_then_fit.
+    DATA longest TYPE c LENGTH 1000.
+    longest = '000010'.
+
+    item->set_data( longest ).
+
+    cl_abap_unit_assert=>assert_equals( act = item->get_value( 'POSNR' )
+                                        exp = `000010`
+                                        msg = `Data as long as SDATA must be accepted` ).
+  ENDMETHOD.
+
+
+  METHOD given_other_type_read_raises.
+    DATA control_record TYPE edi_dc40.
+
+    TRY.
+        item->get_data( IMPORTING data = control_record ).
+        cl_abap_unit_assert=>fail( msg = `The DDIC structure of another object must be rejected` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '009'
+                                            msg = `Wrong error - expected: structure does not belong` ).
     ENDTRY.
   ENDMETHOD.
 

@@ -104,12 +104,15 @@ CLASS zcl_idoctor DEFINITION
     "! be filled. Records that break cardinality or order are accepted; validate( ) reports them.
     "!
     "! @parameter syntax  | Syntax of the IDoc type
-    "! @parameter data    | Standard table with line type EDIDD, in document order
-    "! @parameter control | Control record; when its IDoc type is filled it must match the syntax
+    "! @parameter data    | Data records in document order: a standard table with line type EDIDD, as
+    "!                     user exits have it, or EDID4, as the BAdIs IDOC_DATA_MAPPER and
+    "!                     IDOC_DATA_INSERT have it
+    "! @parameter control | Control record; when its IDoc type is filled it must match the syntax.
+    "!                     MANDT and DOCNUM come from the data records when it leaves them open
     "! @parameter result  | The IDoc
-    "! @raising zcx_idoctor_error | The syntax is empty, the table is no EDIDD table, a segment type
-    "!                             is not in the syntax, a segment has no parent before it, or the
-    "!                             control record belongs to another IDoc type
+    "! @raising zcx_idoctor_error | The syntax is empty, the table has another line type, a segment
+    "!                             type is not in the syntax, a segment has no parent before it, or
+    "!                             the control record belongs to another IDoc type
     CLASS-METHODS from_edidd
       IMPORTING syntax        TYPE ty_syntax
                 data          TYPE STANDARD TABLE
@@ -135,7 +138,7 @@ CLASS zcl_idoctor DEFINITION
     "!                        continuous block of fixed-length records
     "! @parameter result     | File content
     METHODS to_flat_file
-      IMPORTING line_break    TYPE string OPTIONAL
+      IMPORTING line_break    TYPE csequence OPTIONAL
       RETURNING VALUE(result) TYPE string.
 
     "! The IDoc as IDoc-XML, the way an XML port writes it: a root element named after the
@@ -198,7 +201,7 @@ CLASS zcl_idoctor DEFINITION
     "!
     "! @parameter number | Segment number, e.g. 000017 or 17
     "! @parameter result | The segment
-    "! @raising zcx_idoctor_error | No segment has that number
+    "! @raising zcx_idoctor_error | No segment has that number, or the text is no number
     METHODS find_by_number
       IMPORTING number        TYPE clike
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor_segment
@@ -247,9 +250,13 @@ CLASS zcl_idoctor DEFINITION
       END OF ty_numbering.
     TYPES ty_field_definitions_by_offset TYPE SORTED TABLE OF ty_field_definition
       WITH NON-UNIQUE KEY offset.
+    " data records as the IDoc BAdIs hand them over
+    TYPES ty_badi_records TYPE STANDARD TABLE OF edid4 WITH EMPTY KEY.
 
     " length of EDIDD-SDATA in characters
     CONSTANTS max_data_length TYPE i VALUE 1000.
+    " length of EDIDD-SEGNUM in digits
+    CONSTANTS max_number_length TYPE i VALUE 6.
     " what TABNAM of a control record says in files and XML
     CONSTANTS control_record_name TYPE edi_dc40-tabnam VALUE 'EDI_DC40'.
     " blanks per level of indentation in to_xml( )
@@ -270,9 +277,9 @@ CLASS zcl_idoctor DEFINITION
                 control TYPE edidc
       RAISING   zcx_idoctor_error.
 
-    CLASS-METHODS check_edidd_table
-      IMPORTING data TYPE STANDARD TABLE
-      RAISING   zcx_idoctor_error.
+    CLASS-METHODS line_type_of
+      IMPORTING data          TYPE STANDARD TABLE
+      RETURNING VALUE(result) TYPE string.
 
     CLASS-METHODS of_type
       IMPORTING segments      TYPE ty_segments
@@ -303,9 +310,16 @@ CLASS zcl_idoctor DEFINITION
                 definition    TYPE ty_segment_definition
       RETURNING VALUE(result) TYPE i.
 
+    METHODS take_over
+      IMPORTING data TYPE STANDARD TABLE
+      RAISING   zcx_idoctor_error.
+
     METHODS build
       IMPORTING data TYPE STANDARD TABLE
       RAISING   zcx_idoctor_error.
+
+    METHODS take_number
+      IMPORTING record TYPE edidd.
 
     METHODS pop_to_parent
       IMPORTING parent_type TYPE ty_segment_type
@@ -495,10 +509,9 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     check_syntax( syntax ).
     check_control( syntax  = syntax
                    control = control ).
-    check_edidd_table( data ).
     result = NEW zcl_idoctor( syntax  = syntax
                               control = control ).
-    result->build( data ).
+    result->take_over( data ).
   ENDMETHOD.
 
 
@@ -563,14 +576,9 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD check_edidd_table.
-    DATA record TYPE edidd.
-
+  METHOD line_type_of.
     DATA(table) = CAST cl_abap_tabledescr( cl_abap_typedescr=>describe_by_data( data ) ).
-    IF table->get_table_line_type( )->absolute_name
-       <> cl_abap_typedescr=>describe_by_data( record )->absolute_name.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e014(zidoctor).
-    ENDIF.
+    result = table->get_table_line_type( )->absolute_name.
   ENDMETHOD.
 
 
@@ -633,6 +641,25 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD take_over.
+    DATA user_exit_records TYPE ty_data_records.
+    DATA badi_records TYPE ty_badi_records.
+
+    DATA(user_exit_type) = line_type_of( user_exit_records ).
+    DATA(badi_type) = line_type_of( badi_records ).
+    CASE line_type_of( data ).
+      WHEN user_exit_type.
+        build( data ).
+      WHEN badi_type.
+        " EDID4 has the fields of EDIDD in other places, so its records are converted by name
+        badi_records = data.
+        build( CORRESPONDING ty_data_records( badi_records ) ).
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e014(zidoctor).
+    ENDCASE.
+  ENDMETHOD.
+
+
   METHOD build.
     DATA record TYPE edidd.
     DATA path TYPE ty_segments.
@@ -640,6 +667,7 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
     LOOP AT data INTO record.
       DATA(record_number) = |{ sy-tabix }|.
+      take_number( record ).
       DATA(definition) = definition_of( record-segnam ).
       " the path holds the previous segment and its ancestors; the parent is the nearest one of the parent type
       pop_to_parent( EXPORTING parent_type = definition-parent_type
@@ -660,6 +688,17 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
       INSERT segment INTO TABLE path.
     ENDLOOP.
     CLEAR numbering-is_valid.
+  ENDMETHOD.
+
+
+  METHOD take_number.
+    " what the control record leaves open, the data records say
+    IF control_record-mandt IS INITIAL.
+      control_record-mandt = record-mandt.
+    ENDIF.
+    IF control_record-docnum IS INITIAL.
+      control_record-docnum = record-docnum.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -705,7 +744,8 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     IF field IS NOT INITIAL.
       result-field = field_definition( segment_type = result-segment_type
                                        field_name   = field ).
-      result-value = value.
+      result-value = shift_right( val = value
+                                  sub = ` ` ).
     ENDIF.
   ENDMETHOD.
 
@@ -970,6 +1010,10 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
   METHOD control_xml.
     DATA(newline) = cl_abap_char_utilities=>newline.
     DATA(control) = flat_control( ).
+    IF control_record-docnum IS INITIAL.
+      " text in EDI_DC40, but the zeros of an initial IDoc number are no content
+      CLEAR control-docnum.
+    ENDIF.
     DATA(structure) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_data( control ) ).
     " the control record is character-like, so each field is a slice of its fixed-length line
     DATA(line) = fixed_width( record = control
@@ -978,11 +1022,12 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     INSERT |{ indentation( level ) }<{ control_record_name } SEGMENT="1">{ newline }| INTO TABLE xml_lines.
     LOOP AT structure->components INTO DATA(component).
       DATA(length) = component-length / cl_abap_char_utilities=>charsize.
-      DATA(value) = condense( val = substring( val = line
-                                               off = offset
-                                               len = length )
-                              del = ` ` ).
-      IF value CN ` 0`.
+      DATA(value) = shift_right( val = substring( val = line
+                                                  off = offset
+                                                  len = length )
+                                 sub = ` ` ).
+      " in a text field zeros are content; an initial date or time consists of zeros
+      IF value IS NOT INITIAL AND ( component-type_kind = cl_abap_typedescr=>typekind_char OR value CN `0` ).
         INSERT xml_element( name  = component-name
                             value = value
                             level = level + 1 ) INTO TABLE xml_lines.
@@ -1009,10 +1054,14 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
 
   METHOD find_by_number.
-    DATA(segment_number) = CONV edidd-segnum( number ).
-    refresh_numbering( ).
-    DATA(index) = CONV i( segment_number ).
-    result = VALUE #( numbering-ordered[ index ] OPTIONAL ).
+    DATA(segment_number) = condense( number ).
+    DATA(digits) = shift_left( val = segment_number
+                               sub = `0` ).
+    IF digits CO `0123456789` AND strlen( digits ) <= max_number_length.
+      refresh_numbering( ).
+      DATA(index) = CONV i( digits ).
+      result = VALUE #( numbering-ordered[ index ] OPTIONAL ).
+    ENDIF.
     IF result IS NOT BOUND.
       RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e016(zidoctor) WITH segment_number.
     ENDIF.

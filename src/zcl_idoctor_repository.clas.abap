@@ -293,15 +293,13 @@ CLASS ZCL_IDOCTOR_REPOSITORY IMPLEMENTATION.
 
 
   METHOD read_idoc.
-    DATA status_records TYPE STANDARD TABLE OF edids WITH EMPTY KEY.
-
+    " INT_EDIDS is not requested: the function module reads the status records only on request
     CALL FUNCTION 'IDOC_READ_COMPLETELY'
       EXPORTING
         document_number         = docnum
       IMPORTING
         idoc_control            = result-control
       TABLES
-        int_edids               = status_records
         int_edidd               = result-data
       EXCEPTIONS
         document_not_exist      = 1

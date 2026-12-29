@@ -7,7 +7,8 @@ INTERFACE zif_idoctor_repository
     "! How save( ) treats the logical unit of work
     BEGIN OF ty_save_settings,
       "! abap_true: commit right after the IDoc is written; abap_false (default): the caller
-      "! ends the LUW with COMMIT WORK or ROLLBACK WORK
+      "! ends the LUW with COMMIT WORK or ROLLBACK WORK - at once, because SAP has released the
+      "! lock of the IDoc when save( ) ends
       commit TYPE abap_bool,
     END OF ty_save_settings.
 

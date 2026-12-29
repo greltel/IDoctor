@@ -61,7 +61,7 @@ CLASS zcl_idoctor_segment DEFINITION
     "! Writes one field of the segment data, left-aligned; the rest of the field is cleared.
     "!
     "! @parameter field | Field name, e.g. CURCY
-    "! @parameter value | New content; must fit into the field
+    "! @parameter value | New content; must fit into the field, trailing blanks do not count
     "! @parameter self  | This segment, so that further calls can be chained
     "! @raising zcx_idoctor_error | The field is not defined for the segment type, or the value
     "!                             is longer than the field
@@ -225,13 +225,15 @@ CLASS ZCL_IDOCTOR_SEGMENT IMPLEMENTATION.
   METHOD set_value.
     DATA(field_definition) = root->field_definition( segment_type = definition-segment_type
                                                      field_name   = field ).
-    IF strlen( value ) > field_definition-length.
-      DATA(value_text) = CONV string( value ).
+    " a field cannot tell trailing blanks from its padding, so they never count
+    DATA(content) = shift_right( val = value
+                                 sub = ` ` ).
+    IF strlen( content ) > field_definition-length.
       DATA(length_text) = |{ field_definition-length }|.
       RAISE EXCEPTION TYPE zcx_idoctor_error
-        MESSAGE e007(zidoctor) WITH value_text field_definition-field_name length_text.
+        MESSAGE e007(zidoctor) WITH content field_definition-field_name length_text.
     ENDIF.
-    sdata+field_definition-offset(field_definition-length) = value.
+    sdata+field_definition-offset(field_definition-length) = content.
     self = me.
   ENDMETHOD.
 

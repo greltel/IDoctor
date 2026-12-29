@@ -1,6 +1,6 @@
 {
   "name": "idoctor",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "IDoctor: runs the ABAP Unit tests off-stack with the abaplint transpiler and open-abap-core.",
   "license": "MIT",
