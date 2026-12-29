@@ -742,7 +742,8 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     IF field IS NOT INITIAL.
       result-field = field_definition( segment_type = result-segment_type
                                        field_name   = field ).
-      result-value = value.
+      result-value = shift_right( val = value
+                                  sub = ` ` ).
     ENDIF.
   ENDMETHOD.
 
