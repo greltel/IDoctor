@@ -96,6 +96,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_removed_parent_child_out FOR TESTING RAISING cx_static_check.
     METHODS given_badi_table_then_tree FOR TESTING RAISING cx_static_check.
     METHODS given_no_control_number_kept FOR TESTING RAISING cx_static_check.
+    METHODS given_cr_lf_flat_uses_it FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -744,6 +745,17 @@ CLASS ltc_idoctor IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = changed[ 8 ]-mandt
                                         exp = '100'
                                         msg = `MANDT must survive like DOCNUM` ).
+  ENDMETHOD.
+
+
+  METHOD given_cr_lf_flat_uses_it.
+    DATA(idoc) = valid_idoc( ).
+
+    DATA(file) = idoc->to_flat_file( cl_abap_char_utilities=>cr_lf ).
+
+    cl_abap_unit_assert=>assert_equals( act = strlen( file )
+                                        exp = 524 + 8 * 1063 + 9 * 2
+                                        msg = `Each of the nine records must end in CR LF` ).
   ENDMETHOD.
 
 

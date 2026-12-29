@@ -138,7 +138,7 @@ CLASS zcl_idoctor DEFINITION
     "!                        continuous block of fixed-length records
     "! @parameter result     | File content
     METHODS to_flat_file
-      IMPORTING line_break    TYPE string OPTIONAL
+      IMPORTING line_break    TYPE csequence OPTIONAL
       RETURNING VALUE(result) TYPE string.
 
     "! The IDoc as IDoc-XML, the way an XML port writes it: a root element named after the
