@@ -94,6 +94,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_numbered_insert_renumber FOR TESTING RAISING cx_static_check.
     METHODS given_numbered_remove_renumber FOR TESTING RAISING cx_static_check.
     METHODS given_removed_parent_child_out FOR TESTING RAISING cx_static_check.
+    METHODS given_badi_table_then_tree FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -706,6 +707,23 @@ CLASS ltc_idoctor IMPLEMENTATION.
                                             exp = '011'
                                             msg = `Wrong error - expected: no longer part of the IDoc` ).
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_badi_table_then_tree.
+    " BAdIs IDOC_DATA_MAPPER and IDOC_DATA_INSERT hand over the data records with line type EDID4
+    DATA badi_records TYPE STANDARD TABLE OF edid4 WITH EMPTY KEY.
+    badi_records = CORRESPONDING #( lth_idoc=>valid_records( ) ).
+
+    DATA(idoc) = zcl_idoctor=>from_edidd( syntax = lth_idoc=>syntax( )
+                                          data   = badi_records ).
+
+    cl_abap_unit_assert=>assert_equals( act = numbering_of( idoc->to_edidd( ) )
+                                        exp = numbering_of( valid_idoc( )->to_edidd( ) )
+                                        msg = `Records of a BAdI must give the same tree as those of a user exit` ).
+    cl_abap_unit_assert=>assert_equals( act = idoc->find_first( 'Z1ITEM' )->get_value( 'MATNR' )
+                                        exp = `MAT-A`
+                                        msg = `SDATA must be taken over by name, not by position` ).
   ENDMETHOD.
 
 
