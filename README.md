@@ -112,6 +112,9 @@ that subpackage if you don't want the demos in your system.
 
 Keep the logic in a class of your own and let the exit delegate to it. Typing the EDIDD
 parameter generically lets the method accept the exit's table whatever its key.
+`from_edidd( )` takes the EDIDD table of a user exit and the EDID4 table of the BAdIs
+`IDOC_DATA_MAPPER` and `IDOC_DATA_INSERT`. These two BAdIs don't take the table back: hand
+your changes to SAP through their own parameters.
 
 ```abap
 METHOD add_ship_to.        " IMPORTING control TYPE edidc  CHANGING data TYPE STANDARD TABLE
@@ -448,8 +451,9 @@ the SAP standard classes they use. Locally: `npm ci`, then `npm test`.
 
 - `transpiler/ddic/` holds the DDIC types IDoctor uses (`EDIDC`, `EDIDD`, `EDI_IAPI11`, the
   ORDERS05 segments and others), exported from an S/4HANA 2023 system: every field with its
-  predefined type, the tables `EDIDC` and `EDIDS` as structures. open-abap-core does not
-  contain them. The folder is outside `src/`, so abapGit ignores it.
+  predefined type, the tables `EDIDC` and `EDIDS` as structures. `EDID4` is written from its
+  published field list. open-abap-core does not contain them. The folder is outside `src/`,
+  so abapGit ignores it.
 - `transpiler/run_unit_tests.mjs` runs the tests and prints the ABAP message of every
   failure.
 - `abap_transpile.json` leaves out the demo reports and, for now, these tests:

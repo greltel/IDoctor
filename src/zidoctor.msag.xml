@@ -90,7 +90,7 @@
      <SPRSL>E</SPRSL>
      <ARBGB>ZIDOCTOR</ARBGB>
      <MSGNR>014</MSGNR>
-     <TEXT>EDIDD data expected: the table must have line type EDIDD</TEXT>
+     <TEXT>IDoc data expected: the table must have line type EDIDD or EDID4</TEXT>
     </T100>
     <T100>
      <SPRSL>E</SPRSL>

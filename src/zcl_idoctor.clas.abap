@@ -104,12 +104,14 @@ CLASS zcl_idoctor DEFINITION
     "! be filled. Records that break cardinality or order are accepted; validate( ) reports them.
     "!
     "! @parameter syntax  | Syntax of the IDoc type
-    "! @parameter data    | Standard table with line type EDIDD, in document order
+    "! @parameter data    | Data records in document order: a standard table with line type EDIDD, as
+    "!                     user exits have it, or EDID4, as the BAdIs IDOC_DATA_MAPPER and
+    "!                     IDOC_DATA_INSERT have it
     "! @parameter control | Control record; when its IDoc type is filled it must match the syntax
     "! @parameter result  | The IDoc
-    "! @raising zcx_idoctor_error | The syntax is empty, the table is no EDIDD table, a segment type
-    "!                             is not in the syntax, a segment has no parent before it, or the
-    "!                             control record belongs to another IDoc type
+    "! @raising zcx_idoctor_error | The syntax is empty, the table has another line type, a segment
+    "!                             type is not in the syntax, a segment has no parent before it, or
+    "!                             the control record belongs to another IDoc type
     CLASS-METHODS from_edidd
       IMPORTING syntax        TYPE ty_syntax
                 data          TYPE STANDARD TABLE
@@ -247,6 +249,8 @@ CLASS zcl_idoctor DEFINITION
       END OF ty_numbering.
     TYPES ty_field_definitions_by_offset TYPE SORTED TABLE OF ty_field_definition
       WITH NON-UNIQUE KEY offset.
+    " data records as the IDoc BAdIs hand them over
+    TYPES ty_badi_records TYPE STANDARD TABLE OF edid4 WITH EMPTY KEY.
 
     " length of EDIDD-SDATA in characters
     CONSTANTS max_data_length TYPE i VALUE 1000.
@@ -270,9 +274,9 @@ CLASS zcl_idoctor DEFINITION
                 control TYPE edidc
       RAISING   zcx_idoctor_error.
 
-    CLASS-METHODS check_edidd_table
-      IMPORTING data TYPE STANDARD TABLE
-      RAISING   zcx_idoctor_error.
+    CLASS-METHODS line_type_of
+      IMPORTING data          TYPE STANDARD TABLE
+      RETURNING VALUE(result) TYPE string.
 
     CLASS-METHODS of_type
       IMPORTING segments      TYPE ty_segments
@@ -302,6 +306,10 @@ CLASS zcl_idoctor DEFINITION
       IMPORTING siblings      TYPE ty_segments
                 definition    TYPE ty_segment_definition
       RETURNING VALUE(result) TYPE i.
+
+    METHODS take_over
+      IMPORTING data TYPE STANDARD TABLE
+      RAISING   zcx_idoctor_error.
 
     METHODS build
       IMPORTING data TYPE STANDARD TABLE
@@ -495,10 +503,9 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     check_syntax( syntax ).
     check_control( syntax  = syntax
                    control = control ).
-    check_edidd_table( data ).
     result = NEW zcl_idoctor( syntax  = syntax
                               control = control ).
-    result->build( data ).
+    result->take_over( data ).
   ENDMETHOD.
 
 
@@ -563,14 +570,9 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD check_edidd_table.
-    DATA record TYPE edidd.
-
+  METHOD line_type_of.
     DATA(table) = CAST cl_abap_tabledescr( cl_abap_typedescr=>describe_by_data( data ) ).
-    IF table->get_table_line_type( )->absolute_name
-       <> cl_abap_typedescr=>describe_by_data( record )->absolute_name.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e014(zidoctor).
-    ENDIF.
+    result = table->get_table_line_type( )->absolute_name.
   ENDMETHOD.
 
 
@@ -630,6 +632,25 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
                                    THEN siblings[ target_index ]->definition-position
                                    ELSE definition-position ).
     result = xsdbool( position_before <= definition-position AND position_after >= definition-position ).
+  ENDMETHOD.
+
+
+  METHOD take_over.
+    DATA user_exit_records TYPE ty_data_records.
+    DATA badi_records TYPE ty_badi_records.
+
+    DATA(user_exit_type) = line_type_of( user_exit_records ).
+    DATA(badi_type) = line_type_of( badi_records ).
+    CASE line_type_of( data ).
+      WHEN user_exit_type.
+        build( data ).
+      WHEN badi_type.
+        " EDID4 has the fields of EDIDD in other places, so its records are converted by name
+        badi_records = data.
+        build( CORRESPONDING ty_data_records( badi_records ) ).
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e014(zidoctor).
+    ENDCASE.
   ENDMETHOD.
 
 
