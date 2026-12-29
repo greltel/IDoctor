@@ -49,8 +49,8 @@ COMMIT WORK.
 
 ## Features
 
-- Create an empty IDoc for any basic type and extension, or build the tree from EDIDD
-  records. The parent of each segment comes from the IDoc type, so SEGNUM, PSGNUM and HLEVEL
+- Create an empty IDoc for any basic type and extension, with a control record of your own,
+  or build the tree from EDIDD records. The parent of each segment comes from the IDoc type, so SEGNUM, PSGNUM and HLEVEL
   in the input don't need to be filled.
 - Produce EDIDD records again, numbered afresh.
 - Write the IDoc as a flat file (`EDI_DC40` / `EDI_DD40` records, as a file port writes
@@ -297,6 +297,52 @@ DATA(records) = idoc->to_edidd( ).
 `set_value( )` and `set_data( )` return the segment, so several fields can be set in one
 chain.
 
+### Send a new IDoc
+
+Give `create( )` a control record with message type and receiver, and hand both parts of the
+IDoc to `MASTER_IDOC_DISTRIBUTE`:
+
+```abap
+DATA(idoc) = zcl_idoctor=>create( syntax  = repository->read_syntax( 'ORDERS05' )
+                                  control = VALUE #( mestyp = 'ORDERS'
+                                                     rcvprt = 'LS'
+                                                     rcvprn = 'PARTNER01' ) ).
+" add and fill the segments as above, then:
+DATA(control) = idoc->control( ).
+DATA(records) = idoc->to_edidd( ).
+DATA created TYPE STANDARD TABLE OF edidc WITH EMPTY KEY.
+
+CALL FUNCTION 'MASTER_IDOC_DISTRIBUTE'
+  EXPORTING
+    master_idoc_control            = control
+  TABLES
+    communication_idoc_control     = created
+    master_idoc_data               = records
+  EXCEPTIONS
+    error_in_idoc_control          = 1
+    error_writing_idoc_status      = 2
+    error_in_idoc_data             = 3
+    sending_logical_system_unknown = 4
+    OTHERS                         = 5.
+IF sy-subrc <> 0.
+  ROLLBACK WORK.                       " sy-msgid, sy-msgno and sy-msgv1 to 4 say why
+ELSE.
+  COMMIT WORK.                         " created: number and status of every IDoc
+ENDIF.
+```
+
+- **Look at `created`, not only at `sy-subrc`.** SAP also writes an IDoc when something is
+  wrong with it, e.g. when it finds no receiver. The call then succeeds, and the status of the
+  IDoc says what happened.
+- Without `RCVPRT` and `RCVPRN`, SAP creates one IDoc for each receiver the distribution model
+  names for the message type. For a logical system (`LS`) that you name yourself, the model must
+  allow the message type, otherwise you get `ERROR_IN_IDOC_CONTROL`.
+- You need no more of the control record than this. `create( )` fills `IDOCTP` and `CIMTYP` from
+  the syntax. SAP makes the IDoc outbound, takes your own logical system as sender when you
+  name none, clears `ARCKEY` and gives the IDoc its number.
+- An IDoc without segments ends with `ERROR_IN_IDOC_DATA`. SAP works out the hierarchy of the
+  segments itself, so their order counts, and `add( )` takes care of that.
+
 ### Find out why an IDoc failed, and where
 
 `read_status_records( )` returns the status records of an IDoc with their message texts,
@@ -354,7 +400,7 @@ writes a file nor sends anything.
 
 | `ZCL_IDOCTOR` | |
 |---|---|
-| `create( syntax )` | Empty IDoc |
+| `create( syntax [control] )` | Empty IDoc |
 | `from_edidd( syntax data [control] )` | IDoc from data records |
 | `to_edidd( )` | Data records, numbered afresh |
 | `to_flat_file( [line_break] )` | Flat file as one string |
@@ -440,7 +486,7 @@ classDiagram
   direction LR
   class ZCL_IDOCTOR {
     <<aggregate root>>
-    +create(syntax)$
+    +create(syntax, control)$
     +from_edidd(syntax, data, control)$
     +to_edidd()
     +to_flat_file(line_break)
@@ -532,7 +578,7 @@ classic API) and close the original with a final status.
 |---|---|
 | Reprocess IDocs | BD87, report `RBDAGAIE` |
 | Change the status of an IDoc | Report `RC1_IDOC_SET_STATUS` (ERP and S/4HANA) |
-| Send a new outbound IDoc | `MASTER_IDOC_DISTRIBUTE` (classic API) in your program, with the records of `to_edidd( )` |
+| Send a new outbound IDoc | `MASTER_IDOC_DISTRIBUTE` (classic API) in your program - see [Send a new IDoc](#send-a-new-idoc) |
 | Test an inbound IDoc | WE19 |
 
 ## Clean core
