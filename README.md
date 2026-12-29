@@ -286,10 +286,13 @@ key says which error it is.
   e.g. with BD87.
 - **The caller keeps the LUW.** `save( )` doesn't commit unless you ask for it with
   `settings-commit = abap_true`. Otherwise end the LUW with `COMMIT WORK` or
-  `ROLLBACK WORK` yourself.
+  `ROLLBACK WORK` yourself, right after each `save( )`: SAP releases the lock of the IDoc
+  when `save( )` ends, not when you commit.
 - **No lost updates.** The IDoc is locked while it is written. If it was changed in the
   database after you loaded it, for example by a user or a reprocessing run, nothing is
-  written and you get message `ZIDOCTOR 050`. Load the IDoc again after each save.
+  written and you get message `ZIDOCTOR 050`. The check sees committed changes only, so it
+  protects you as long as every `save( )` is committed at once. Load the IDoc again after
+  each save.
 
 ## Security
 
