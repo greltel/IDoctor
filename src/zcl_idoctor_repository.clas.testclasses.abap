@@ -7,9 +7,16 @@ CLASS ltc_repository DEFINITION FINAL FOR TESTING
 
   PRIVATE SECTION.
     TYPES ty_segment_rows TYPE STANDARD TABLE OF edi_iapi11 WITH EMPTY KEY.
+    TYPES ty_stored_statuses TYPE STANDARD TABLE OF edids WITH EMPTY KEY.
 
     CONSTANTS docnum TYPE edidc-docnum VALUE '0000000000004711'.
     CONSTANTS idoc_type TYPE edidc-idoctp VALUE 'ORDERS05'.
+    " any message that exists wherever the tests run: IDoc &1 does not exist
+    CONSTANTS:
+      BEGIN OF known_message,
+        id     TYPE edids-stamid VALUE 'ZIDOCTOR',
+        number TYPE edids-stamno VALUE '030',
+      END OF known_message.
 
     CLASS-DATA function_modules TYPE REF TO if_function_test_environment.
     DATA cut TYPE REF TO zif_idoctor_repository.
@@ -47,6 +54,16 @@ CLASS ltc_repository DEFINITION FINAL FOR TESTING
     METHODS given_change_not_open_raises FOR TESTING RAISING cx_static_check.
     METHODS given_db_error_save_raises FOR TESTING RAISING cx_static_check.
     METHODS given_close_not_open_raises FOR TESTING RAISING cx_static_check.
+    METHODS when_status_read_then_fields FOR TESTING RAISING cx_static_check.
+    METHODS given_two_statuses_then_order FOR TESTING RAISING cx_static_check.
+    METHODS given_no_status_then_empty FOR TESTING RAISING cx_static_check.
+    METHODS given_no_idoc_status_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_sap_message_then_t100 FOR TESTING RAISING cx_static_check.
+    METHODS given_text_only_then_filled FOR TESTING RAISING cx_static_check.
+    METHODS given_foreign_id_then_own_text FOR TESTING RAISING cx_static_check.
+    METHODS given_no_qualifier_then_t100 FOR TESTING RAISING cx_static_check.
+    METHODS given_numbers_in_text_filled FOR TESTING RAISING cx_static_check.
+    METHODS given_ampersand_in_value_kept FOR TESTING RAISING cx_static_check.
 
     METHODS loaded_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -58,6 +75,21 @@ CLASS ltc_repository DEFINITION FINAL FOR TESTING
       RAISING   zcx_idoctor_error.
 
     METHODS configure_idoc.
+
+    METHODS configure_status
+      IMPORTING status_records TYPE ty_stored_statuses.
+
+    "! Text that read_status_records( ) makes of a single record
+    METHODS text_of
+      IMPORTING status_record TYPE edids
+      RETURNING VALUE(result) TYPE string
+      RAISING   zcx_idoctor_error.
+
+    "! Text of known_message in the logon language
+    METHODS message_text
+      IMPORTING parameter     TYPE csequence
+      RETURNING VALUE(result) TYPE string.
+
     METHODS configure_syntax.
 
     METHODS configure_edit
@@ -595,6 +627,143 @@ CLASS ltc_repository IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD when_status_read_then_fields.
+    configure_status( VALUE #( ( status = '51'
+                                 logdat = '20261229'
+                                 logtim = '233900'
+                                 statyp = 'E'
+                                 stamqu = 'SAP'
+                                 stamid = known_message-id
+                                 stamno = known_message-number
+                                 stapa1 = '4711'
+                                 segnum = '000003'
+                                 segfld = 'IDTNR' ) ) ).
+
+    DATA(status_records) = cut->read_status_records( docnum ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = status_records
+      exp = VALUE zif_idoctor_repository=>ty_status_records( ( status         = '51'
+                                                               logged_on      = '20261229'
+                                                               logged_at      = '233900'
+                                                               msgty          = 'E'
+                                                               msgid          = known_message-id
+                                                               msgno          = known_message-number
+                                                               text           = message_text( '4711' )
+                                                               segment_number = '000003'
+                                                               field_name     = 'IDTNR' ) )
+      msg = `Every field must come from the status record, the text from the message` ).
+  ENDMETHOD.
+
+
+  METHOD given_two_statuses_then_order.
+    configure_status( VALUE #( ( status = '50' statxt = 'IDoc added' )
+                               ( status = '51' statxt = 'Application document not posted' ) ) ).
+
+    DATA(status_records) = cut->read_status_records( docnum ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = VALUE string_table( FOR status_record IN status_records ( status_record-text ) )
+      exp = VALUE string_table( ( `IDoc added` ) ( `Application document not posted` ) )
+      msg = `Status records must come as SAP reads them, oldest first` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_status_then_empty.
+    configure_status( VALUE #( ) ).
+
+    cl_abap_unit_assert=>assert_initial( act = cut->read_status_records( docnum )
+                                         msg = `An IDoc without status records has none to return` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_idoc_status_raises.
+    function_modules->get_double( 'IDOC_READ_COMPLETELY' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'DOCUMENT_NOT_EXIST' ).
+
+    TRY.
+        cut->read_status_records( docnum ).
+        cl_abap_unit_assert=>fail( msg = `A missing IDoc must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
+                                            exp = '030'
+                                            msg = `Wrong error - expected: IDoc does not exist` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_sap_message_then_t100.
+    DATA(text) = text_of( VALUE #( stamqu = 'SAP'
+                                   stamid = known_message-id
+                                   stamno = known_message-number
+                                   stapa1 = '4711'
+                                   statxt = 'IDoc & fehlt' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = message_text( '4711' )
+                                        msg = `A message of this system must come in the logon language` ).
+  ENDMETHOD.
+
+
+  METHOD given_text_only_then_filled.
+    DATA(text) = text_of( VALUE #( statxt = 'No authorization (plan version &, type &, object &)'
+                                   stapa1 = '01'
+                                   stapa2 = 'C'
+                                   stapa3 = '22000677' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = `No authorization (plan version 01, type C, object 22000677)`
+                                        msg = `The parameters must replace the placeholders one after the other` ).
+  ENDMETHOD.
+
+
+  METHOD given_foreign_id_then_own_text.
+    DATA(text) = text_of( VALUE #( stamqu = 'EXT'
+                                   stamid = known_message-id
+                                   stamno = known_message-number
+                                   statxt = 'Partner & unknown'
+                                   stapa1 = 'ACME' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = `Partner ACME unknown`
+                                        msg = `Only qualifier SAP makes the ID a message class of this system` ).
+  ENDMETHOD.
+
+
+  METHOD given_no_qualifier_then_t100.
+    DATA(text) = text_of( VALUE #( stamid = known_message-id
+                                   stamno = known_message-number
+                                   stapa1 = '4711' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = message_text( '4711' )
+                                        msg = `Without a text of its own the record must not end up empty` ).
+  ENDMETHOD.
+
+
+  METHOD given_numbers_in_text_filled.
+    DATA(text) = text_of( VALUE #( statxt = 'Item &2 of order &1: &1 is blocked'
+                                   stapa1 = '4711'
+                                   stapa2 = '10' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = `Item 10 of order 4711: 4711 is blocked`
+                                        msg = `Numbered placeholders must get the parameter of their number` ).
+  ENDMETHOD.
+
+
+  METHOD given_ampersand_in_value_kept.
+    DATA(text) = text_of( VALUE #( statxt = 'Customer & has no address &'
+                                   stapa1 = 'Smith & Sons'
+                                   stapa2 = 'WE' ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = text
+                                        exp = `Customer Smith & Sons has no address WE`
+                                        msg = `An ampersand of a parameter is no placeholder` ).
+  ENDMETHOD.
+
+
   METHOD loaded_idoc.
     configure_idoc( ).
     configure_syntax( ).
@@ -617,6 +786,27 @@ CLASS ltc_repository IMPLEMENTATION.
       )->set_table_parameter( name  = 'INT_EDIDD'
                               value = stored_records( ) ).
     double->configure_call( )->ignore_all_parameters( )->then_set_output( output ).
+  ENDMETHOD.
+
+
+  METHOD configure_status.
+    DATA(double) = function_modules->get_double( 'IDOC_READ_COMPLETELY' ).
+    DATA(output) = double->create_output_configuration(
+      )->set_table_parameter( name  = 'INT_EDIDS'
+                              value = status_records ).
+    double->configure_call( )->ignore_all_parameters( )->then_set_output( output ).
+  ENDMETHOD.
+
+
+  METHOD text_of.
+    configure_status( VALUE #( ( status_record ) ) ).
+    DATA(status_records) = cut->read_status_records( docnum ).
+    result = VALUE #( status_records[ 1 ]-text OPTIONAL ).
+  ENDMETHOD.
+
+
+  METHOD message_text.
+    MESSAGE ID known_message-id TYPE 'E' NUMBER known_message-number WITH parameter INTO result.
   ENDMETHOD.
 
 

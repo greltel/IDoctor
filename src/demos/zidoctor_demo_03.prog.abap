@@ -1,7 +1,7 @@
 " IDoctor demo 03 - fix IDocs in error status in bulk: in every selected IDoc, replace a wrong
 " field value by the right one and save the IDoc. One IDoc is one LUW: each IDoc is committed on
-" its own, and a failing IDoc is rolled back without touching the others. Reprocess the saved
-" IDocs afterwards as usual (e.g. with BD87).
+" its own, and a failing IDoc is rolled back without touching the others. The list shows for each
+" IDoc why it was in error. Reprocess the saved IDocs afterwards as usual (e.g. with BD87).
 REPORT zidoctor_demo_03.
 
 CONSTANTS status_application_error TYPE edidc-status VALUE '51'.
@@ -69,6 +69,7 @@ CLASS lcl_bulk_fix DEFINITION FINAL.
     TYPES:
       BEGIN OF ty_result,
         docnum  TYPE edidc-docnum,
+        reason  TYPE string,
         changed TYPE i,
         message TYPE string,
       END OF ty_result.
@@ -97,6 +98,11 @@ CLASS lcl_bulk_fix DEFINITION FINAL.
       IMPORTING docnum        TYPE edidc-docnum
                 fix           TYPE ty_fix
       RETURNING VALUE(result) TYPE ty_result.
+
+    METHODS reason_of
+      IMPORTING docnum        TYPE edidc-docnum
+      RETURNING VALUE(result) TYPE string
+      RAISING   zcx_idoctor_error.
 
     METHODS apply
       IMPORTING docnum        TYPE edidc-docnum
@@ -128,6 +134,8 @@ CLASS lcl_bulk_fix IMPLEMENTATION.
   METHOD fix_one.
     result-docnum = docnum.
     TRY.
+        " before the fix - saving adds status records of its own
+        result-reason = reason_of( docnum ).
         result-changed = apply( docnum = docnum
                                 fix    = fix ).
         DATA(changed_text) = |{ result-changed }|.
@@ -143,6 +151,13 @@ CLASS lcl_bulk_fix IMPLEMENTATION.
         ROLLBACK WORK.
         result-message = error->get_text( ).
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD reason_of.
+    " the records come oldest first, so the last one says why the IDoc is in its status
+    DATA(status_records) = repository->read_status_records( docnum ).
+    result = VALUE #( status_records[ lines( status_records ) ]-text OPTIONAL ).
   ENDMETHOD.
 
 
@@ -197,6 +212,7 @@ CLASS lcl_result_list DEFINITION FINAL.
   PRIVATE SECTION.
     CONSTANTS:
       BEGIN OF column,
+        reason  TYPE lvc_fname VALUE 'REASON',
         changed TYPE lvc_fname VALUE 'CHANGED',
         message TYPE lvc_fname VALUE 'MESSAGE',
       END OF column.
@@ -218,6 +234,9 @@ CLASS lcl_result_list IMPLEMENTATION.
                                 CHANGING  t_table      = rows ).
         DATA(columns) = alv->get_columns( ).
         columns->set_optimize( ).
+        set_title( columns = columns
+                   name    = column-reason
+                   title   = TEXT-003 ).
         set_title( columns = columns
                    name    = column-changed
                    title   = TEXT-001 ).

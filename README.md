@@ -57,8 +57,9 @@ COMMIT WORK.
   them) or as IDoc-XML, as one string, e.g. to download it, log it or send it elsewhere.
 - Navigate the tree: top-level segments, children, parent, deep search by segment type and
   field value, and every segment in document order.
-- Find a segment by its number, e.g. the segment number (SEGNUM) a status record names for
-  an application error, and get the number of any segment.
+- Read the status records of an IDoc with their message texts, and go straight to the segment
+  an error is about.
+- Find a segment by its number and get the number of any segment.
 - Read and write segment data field by field (`get_value` / `set_value`) or as a whole
   structure (`get_data` / `set_data` with the DDIC structure of the segment, e.g. `E1EDP01`).
   The setters return the segment, so calls can be chained.
@@ -105,7 +106,7 @@ that subpackage if you don't want the demos in your system.
 |---|---|
 | `ZIDOCTOR_DEMO_01` | Build an ORDERS05 IDoc in memory, validate it and list its EDIDD records. Reads and writes no IDoc tables. |
 | `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Test mode saves nothing. |
-| `ZIDOCTOR_DEMO_03` | Fix IDocs in error status in bulk: one LUW per IDoc, authorization check, test mode and a result list. |
+| `ZIDOCTOR_DEMO_03` | Fix IDocs in error status in bulk: one LUW per IDoc, authorization check, test mode and a result list with the reason of each error. |
 | `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Saves nothing. |
 
 ## Usage
@@ -296,26 +297,37 @@ DATA(records) = idoc->to_edidd( ).
 `set_value( )` and `set_data( )` return the segment, so several fields can be set in one
 chain.
 
-### Go to the segment a status record names
+### Find out why an IDoc failed, and where
 
-When an application rejects an inbound IDoc (status 51), it often names the faulty segment
-in the status record (`EDIDS-SEGNUM`). SAP numbers the segments of an IDoc from 000001 in
-document order, so `find_by_number( )` leads straight to it:
+`read_status_records( )` returns the status records of an IDoc with their message texts,
+oldest first - so the last one says why the IDoc is in its status. When an application rejects
+an inbound IDoc (status 51), it often names the faulty segment as well. SAP numbers the
+segments of an IDoc from 000001 in document order, so `find_by_number( )` leads straight to
+it:
 
 ```abap
-" status: the EDIDS record of the error, as your program reads it
-DATA(idoc) = repository->load( status-docnum ).
-DATA(faulty) = idoc->find_by_number( status-segnum ).
-faulty->set_value( field = 'IDTNR'
-                   value = 'NEW-MATERIAL' ).
-repository->save( idoc     = idoc
-                  settings = VALUE #( commit = abap_true ) ).
+DATA(status_records) = repository->read_status_records( docnum ).
+DATA(latest) = status_records[ lines( status_records ) ].
+" latest-text: the reason, e.g. for a log
+
+IF latest-status = '51' AND latest-segment_number IS NOT INITIAL.
+  DATA(idoc) = repository->load( docnum ).
+  DATA(faulty) = idoc->find_by_number( latest-segment_number ).
+  faulty->set_value( field = 'IDTNR'
+                     value = 'NEW-MATERIAL' ).
+  repository->save( idoc     = idoc
+                    settings = VALUE #( commit = abap_true ) ).
+ENDIF.
 ```
 
-The number is the position `to_edidd( )` gives a segment now: `segment->number( )` returns
-it, and it moves when segments are added or removed in front of the segment. `find_all( )`
-without a segment type returns every segment of the IDoc, or of a segment's subtree, in
-document order.
+An application may write several records in one run, e.g. one per faulty segment, and the
+records of earlier runs stay. `logged_on` and `logged_at` tell the runs apart.
+
+The segment numbers of the status records are those of the IDoc in the database, so look the
+segments up before you add or remove any: the number of a segment is the position
+`to_edidd( )` gives it now. `segment->number( )` returns it, and it moves when segments are
+added or removed in front of the segment. `find_all( )` without a segment type returns every
+segment of the IDoc, or of a segment's subtree, in document order.
 
 ### Get the IDoc as one string
 
@@ -370,6 +382,7 @@ writes a file nor sends anything.
 |---|---|
 | `read_syntax( idoc_type [extension] )` | Syntax of an IDoc type |
 | `load( docnum )` | IDoc from the database |
+| `read_status_records( docnum )` | Status records with message texts, oldest first |
 | `save( idoc [settings] )` | Writes changed segment contents |
 
 Every error is a `ZCX_IDOCTOR_ERROR` with its text in message class `ZIDOCTOR`. The T100
@@ -455,6 +468,7 @@ classDiagram
     <<interface>>
     +read_syntax(idoc_type, extension)
     +load(docnum)
+    +read_status_records(docnum)
     +save(idoc, settings)
   }
   ZCL_IDOCTOR "1" *-- "0..*" ZCL_IDOCTOR_SEGMENT : top-level segments
@@ -504,6 +518,9 @@ The layers set the rule for every new feature:
 | adds navigation or convenience on segments | `ZCL_IDOCTOR_SEGMENT`, delegating structural work to the root |
 | reads or writes the database, or starts IDoc processing | the boundary: a method of `ZIF_IDOCTOR_REPOSITORY`, or a separate role interface implemented by the adapter once the repository would serve unrelated consumers |
 
+A new method of `ZIF_IDOCTOR_REPOSITORY` is declared with `DEFAULT FAIL`, so that classes that
+implement the interface elsewhere stay valid.
+
 **Planned: structural fixes of stored IDocs.** No API changes the structure of a stored
 IDoc. The clean route is copy and replace: create a corrected copy
 (`EDI_DOCUMENT_OPEN_FOR_CREATE`, `EDI_SEGMENTS_ADD_BLOCK`, `EDI_DOCUMENT_CLOSE_CREATE`, all
@@ -523,7 +540,7 @@ classic API) and close the original with a final status.
 | Function module | Used by | State in SAP's Cloudification Repository | Clean core level |
 |---|---|---|---|
 | `IDOCTYPE_READ_COMPLETE` | `read_syntax( )` | classic API | B |
-| `IDOC_READ_COMPLETELY` | `load( )` | classic API | B |
+| `IDOC_READ_COMPLETELY` | `load( )`, `read_status_records( )` | classic API | B |
 | `EDI_DOCUMENT_OPEN_FOR_EDIT` | `save( )` | classic API | B |
 | `EDI_DOCUMENT_CLOSE_EDIT` | `save( )` | classic API | B |
 | `EDI_CHANGE_DATA_SEGMENTS` | `save( )` | not classified | C |

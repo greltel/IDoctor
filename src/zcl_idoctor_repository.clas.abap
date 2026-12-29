@@ -12,6 +12,7 @@ CLASS zcl_idoctor_repository DEFINITION
   PRIVATE SECTION.
     TYPES ty_segment_rows TYPE STANDARD TABLE OF edi_iapi11 WITH EMPTY KEY.
     TYPES ty_status_records TYPE STANDARD TABLE OF edi_ds40 WITH EMPTY KEY.
+    TYPES ty_stored_statuses TYPE STANDARD TABLE OF edids WITH EMPTY KEY.
     TYPES ty_syntaxes TYPE HASHED TABLE OF zcl_idoctor=>ty_syntax WITH UNIQUE KEY idoc_type extension.
     TYPES:
       BEGIN OF ty_cardinality,
@@ -23,6 +24,11 @@ CLASS zcl_idoctor_repository DEFINITION
         control TYPE edidc,
         data    TYPE zcl_idoctor=>ty_data_records,
       END OF ty_idoc_content.
+
+    " STAMQU of a status record whose STAMID and STAMNO name a message of this system
+    CONSTANTS sap_message TYPE edids-stamqu VALUE 'SAP'.
+    " the text of a message is the same for every type
+    CONSTANTS any_message_type TYPE symsgty VALUE 'S'.
 
     " return codes of the classic exceptions, as numbered in the EXCEPTIONS clause of each call
     CONSTANTS:
@@ -84,6 +90,18 @@ CLASS zcl_idoctor_repository DEFINITION
       IMPORTING docnum        TYPE edidc-docnum
       RETURNING VALUE(result) TYPE ty_idoc_content
       RAISING   zcx_idoctor_error.
+
+    METHODS status_record
+      IMPORTING stored        TYPE edids
+      RETURNING VALUE(result) TYPE zif_idoctor_repository=>ty_status_record.
+
+    METHODS status_text
+      IMPORTING stored        TYPE edids
+      RETURNING VALUE(result) TYPE string.
+
+    METHODS filled_text
+      IMPORTING stored        TYPE edids
+      RETURNING VALUE(result) TYPE string.
 
     METHODS write_changes
       IMPORTING idoc     TYPE REF TO zcl_idoctor
@@ -179,6 +197,28 @@ CLASS ZCL_IDOCTOR_REPOSITORY IMPLEMENTATION.
                                                              extension = content-control-cimtyp )
                data    = content-data
                control = content-control ).
+  ENDMETHOD.
+
+
+  METHOD zif_idoctor_repository~read_status_records.
+    DATA stored_statuses TYPE ty_stored_statuses.
+
+    " asked for INT_EDIDS only, the function module leaves the data records alone; it returns the
+    " status records in the order in which they were written
+    CALL FUNCTION 'IDOC_READ_COMPLETELY'
+      EXPORTING
+        document_number         = docnum
+      TABLES
+        int_edids               = stored_statuses
+      EXCEPTIONS
+        document_not_exist      = 1
+        document_number_invalid = 2
+        OTHERS                  = 3.
+    IF sy-subrc <> 0.
+      raise_read_error( failure = sy-subrc
+                        docnum  = docnum ).
+    ENDIF.
+    result = VALUE #( FOR stored IN stored_statuses ( status_record( stored ) ) ).
   ENDMETHOD.
 
 
@@ -309,6 +349,57 @@ CLASS ZCL_IDOCTOR_REPOSITORY IMPLEMENTATION.
       raise_read_error( failure = sy-subrc
                         docnum  = docnum ).
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD status_record.
+    result = VALUE #( status         = stored-status
+                      logged_on      = stored-logdat
+                      logged_at      = stored-logtim
+                      msgty          = stored-statyp
+                      msgid          = stored-stamid
+                      msgno          = stored-stamno
+                      text           = status_text( stored )
+                      segment_number = stored-segnum
+                      field_name     = stored-segfld ).
+  ENDMETHOD.
+
+
+  METHOD status_text.
+    " another system may use STAMID and STAMNO for messages of its own - its text is in STATXT
+    DATA(names_message) = xsdbool( stored-stamid IS NOT INITIAL
+                               AND ( stored-stamqu = sap_message OR stored-statxt IS INITIAL ) ).
+    IF names_message = abap_true.
+      MESSAGE ID stored-stamid TYPE any_message_type NUMBER stored-stamno
+        WITH stored-stapa1 stored-stapa2 stored-stapa3 stored-stapa4 INTO result.
+    ELSE.
+      result = filled_text( stored ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD filled_text.
+    " as in a message, placeholders are & one after the other or numbered from &1 to &4
+    DATA(is_numbered) = xsdbool( stored-statxt CS `&1` ).
+    DATA(parameters) = VALUE string_table( ( CONV string( stored-stapa1 ) )
+                                           ( CONV string( stored-stapa2 ) )
+                                           ( CONV string( stored-stapa3 ) )
+                                           ( CONV string( stored-stapa4 ) ) ).
+    result = stored-statxt.
+    " from the last to the first, so that an ampersand inside a parameter is not taken for one
+    DATA(index) = lines( parameters ).
+    WHILE index > 0.
+      result = COND #( WHEN is_numbered = abap_true
+                       THEN replace( val  = result
+                                     sub  = |&{ index }|
+                                     with = parameters[ index ]
+                                     occ  = 0 )
+                       ELSE replace( val  = result
+                                     sub  = `&`
+                                     with = parameters[ index ]
+                                     occ  = index ) ).
+      index = index - 1.
+    ENDWHILE.
   ENDMETHOD.
 
 
