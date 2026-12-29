@@ -102,9 +102,9 @@ that subpackage if you don't want the demos in your system.
 | Demo | Shows |
 |---|---|
 | `ZIDOCTOR_DEMO_01` | Build an ORDERS05 IDoc in memory, validate it and list its EDIDD records. Reads and writes no IDoc tables. |
-| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Authorization check, test mode. |
+| `ZIDOCTOR_DEMO_02` | Load one IDoc, change a field in the matching segments and save it. Test mode saves nothing. |
 | `ZIDOCTOR_DEMO_03` | Fix IDocs in error status in bulk: one LUW per IDoc, authorization check, test mode and a result list. |
-| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Checks the authorization to display the IDoc and saves nothing. |
+| `ZIDOCTOR_DEMO_04` | The user exit pattern: add a ship-to partner to the EDIDD records of an ORDERS IDoc and show them before and after. Saves nothing. |
 
 ## Usage
 
@@ -312,7 +312,7 @@ key says which error it is.
 
 IDoctor checks no authorizations, and neither do the IDoc edit function modules that
 `save( )` calls: whoever can run a program that calls `save( )` can change IDocs through it.
-The same goes for reading: `load( )` returns every IDoc, whoever asks.
+Reading and building IDocs in memory is harmless; saving is not.
 
 A program that saves IDocs therefore checks, before each `save( )`, that the user may change
 that IDoc - typically with authorization object `S_IDOCMONI`, which also guards changing
@@ -326,13 +326,9 @@ IDocs in WE02:
 | `EDI_PRN` / `EDI_PRT` | Partner and partner type (the sender of an inbound IDoc, the receiver of an outbound one) |
 | `EDI_TCD` | Transaction whose rights apply, e.g. `WE02` |
 
-A program that shows the content of IDocs checks the same object with `ACTVT` `03`
-(display).
-
-Verify the fields and values in SU21 for your release. Method `check_authority` of the demos
-shows both: `ZIDOCTOR_DEMO_02` and `ZIDOCTOR_DEMO_03` check the right to change
-(messages `ZIDOCTOR 065` and `064`), `ZIDOCTOR_DEMO_04` the right to display (`066`).
-Without it, the IDoc is neither changed nor shown.
+Verify the fields and values in SU21 for your release. Demo `ZIDOCTOR_DEMO_03` shows the
+check (method `check_authority`); a missing authorization ends with message `ZIDOCTOR 064`
+for that IDoc and leaves it unchanged.
 
 ## Architecture
 

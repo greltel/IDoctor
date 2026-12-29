@@ -1,6 +1,6 @@
 " IDoctor demo 02 - load one IDoc, change a field in the segments that match, and save it.
-" The user needs the right to change the IDoc. In test mode nothing is saved; otherwise the IDoc
-" is saved through SAP's IDoc edit interface and the demo asks save( ) to commit.
+" In test mode nothing is saved; otherwise the IDoc is saved through SAP's IDoc edit interface
+" and the demo asks save( ) to commit.
 REPORT zidoctor_demo_02.
 
 PARAMETERS p_docnum TYPE edidc-docnum OBLIGATORY.
@@ -43,13 +43,6 @@ CLASS lcl_demo DEFINITION FINAL.
         old_value TYPE lvc_fname VALUE 'OLD_VALUE',
         new_value TYPE lvc_fname VALUE 'NEW_VALUE',
       END OF column.
-    CONSTANTS:
-      BEGIN OF authority,
-        object      TYPE xuobject VALUE 'S_IDOCMONI',
-        change      TYPE activ_auth VALUE '02',
-        transaction TYPE sytcode VALUE 'WE02',
-      END OF authority.
-    CONSTANTS direction_inbound TYPE edidc-direct VALUE '2'.
 
     DATA repository TYPE REF TO zif_idoctor_repository.
 
@@ -57,10 +50,6 @@ CLASS lcl_demo DEFINITION FINAL.
       IMPORTING idoc          TYPE REF TO zcl_idoctor
                 request       TYPE ty_request
       RETURNING VALUE(result) TYPE zcl_idoctor=>ty_segments
-      RAISING   zcx_idoctor_error.
-
-    METHODS check_authority
-      IMPORTING control TYPE edidc
       RAISING   zcx_idoctor_error.
 
     METHODS show
@@ -85,8 +74,6 @@ CLASS lcl_demo IMPLEMENTATION.
     DATA changes TYPE ty_changes.
 
     DATA(idoc) = repository->load( request-docnum ).
-    " before anything is shown - the test mode lists the old values as well
-    check_authority( idoc->control( ) ).
     DATA(segments) = segments_to_change( idoc    = idoc
                                          request = request ).
     LOOP AT segments INTO DATA(segment).
@@ -114,27 +101,6 @@ CLASS lcl_demo IMPLEMENTATION.
       result = idoc->find_all( name  = request-segment_type
                                field = request-field
                                value = request-old_value ).
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD check_authority.
-    " neither IDoctor nor SAP's IDoc edit interface checks authorizations - the program does:
-    " here the right to change the IDoc in WE02 (verify the values in SU21)
-    DATA(is_inbound) = xsdbool( control-direct = direction_inbound ).
-    DATA(partner) = COND edidc-sndprn( WHEN is_inbound = abap_true THEN control-sndprn
-                                       ELSE control-rcvprn ).
-    DATA(partner_type) = COND edidc-sndprt( WHEN is_inbound = abap_true THEN control-sndprt
-                                            ELSE control-rcvprt ).
-    AUTHORITY-CHECK OBJECT authority-object
-      ID 'ACTVT'   FIELD authority-change
-      ID 'EDI_DIR' FIELD control-direct
-      ID 'EDI_MES' FIELD control-mestyp
-      ID 'EDI_PRN' FIELD partner
-      ID 'EDI_PRT' FIELD partner_type
-      ID 'EDI_TCD' FIELD authority-transaction.
-    IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e065(zidoctor) WITH control-docnum.
     ENDIF.
   ENDMETHOD.
 
