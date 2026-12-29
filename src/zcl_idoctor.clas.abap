@@ -107,7 +107,8 @@ CLASS zcl_idoctor DEFINITION
     "! @parameter data    | Data records in document order: a standard table with line type EDIDD, as
     "!                     user exits have it, or EDID4, as the BAdIs IDOC_DATA_MAPPER and
     "!                     IDOC_DATA_INSERT have it
-    "! @parameter control | Control record; when its IDoc type is filled it must match the syntax
+    "! @parameter control | Control record; when its IDoc type is filled it must match the syntax.
+    "!                     MANDT and DOCNUM come from the data records when it leaves them open
     "! @parameter result  | The IDoc
     "! @raising zcx_idoctor_error | The syntax is empty, the table has another line type, a segment
     "!                             type is not in the syntax, a segment has no parent before it, or
@@ -314,6 +315,9 @@ CLASS zcl_idoctor DEFINITION
     METHODS build
       IMPORTING data TYPE STANDARD TABLE
       RAISING   zcx_idoctor_error.
+
+    METHODS take_number
+      IMPORTING record TYPE edidd.
 
     METHODS pop_to_parent
       IMPORTING parent_type TYPE ty_segment_type
@@ -661,6 +665,7 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
 
     LOOP AT data INTO record.
       DATA(record_number) = |{ sy-tabix }|.
+      take_number( record ).
       DATA(definition) = definition_of( record-segnam ).
       " the path holds the previous segment and its ancestors; the parent is the nearest one of the parent type
       pop_to_parent( EXPORTING parent_type = definition-parent_type
@@ -681,6 +686,17 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
       INSERT segment INTO TABLE path.
     ENDLOOP.
     CLEAR numbering-is_valid.
+  ENDMETHOD.
+
+
+  METHOD take_number.
+    " what the control record leaves open, the data records say
+    IF control_record-mandt IS INITIAL.
+      control_record-mandt = record-mandt.
+    ENDIF.
+    IF control_record-docnum IS INITIAL.
+      control_record-docnum = record-docnum.
+    ENDIF.
   ENDMETHOD.
 
 
