@@ -23,7 +23,7 @@ INTERFACE zif_idoctor_repository
       msgid          TYPE edids-stamid,
       msgno          TYPE edids-stamno,
       "! Message text: in the logon language for a message of this system, otherwise the text of
-      "! the record. Its placeholders are filled
+      "! the record. Its placeholders are filled. Empty when SAP wrote the status without a message
       text           TYPE string,
       "! Segment the message is about, for find_by_number( ) of the IDoc; 000000 when it names none
       segment_number TYPE edids-segnum,
