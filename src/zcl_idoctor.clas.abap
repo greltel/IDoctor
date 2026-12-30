@@ -763,7 +763,8 @@ CLASS ZCL_IDOCTOR IMPLEMENTATION.
     DATA(segment_type) = CONV ty_segment_type( to_upper( name ) ).
     result = VALUE #( syntax-segments[ segment_type = segment_type ] OPTIONAL ).
     IF result IS INITIAL.
-      RAISE EXCEPTION TYPE zcx_idoctor_error MESSAGE e001(zidoctor) WITH segment_type syntax-idoc_type.
+      RAISE EXCEPTION TYPE zcx_idoctor_error
+        MESSAGE e001(zidoctor) WITH segment_type syntax-idoc_type syntax-extension.
     ENDIF.
   ENDMETHOD.
 

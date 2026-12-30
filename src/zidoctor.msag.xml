@@ -12,7 +12,7 @@
      <SPRSL>E</SPRSL>
      <ARBGB>ZIDOCTOR</ARBGB>
      <MSGNR>001</MSGNR>
-     <TEXT>Segment type &amp;1 is not defined in IDoc type &amp;2</TEXT>
+     <TEXT>Segment type &amp;1 is not defined in IDoc type &amp;2 &amp;3</TEXT>
     </T100>
     <T100>
      <SPRSL>E</SPRSL>
@@ -144,7 +144,7 @@
      <SPRSL>E</SPRSL>
      <ARBGB>ZIDOCTOR</ARBGB>
      <MSGNR>032</MSGNR>
-     <TEXT>IDoc type &amp;1 (extension &amp;2) does not exist</TEXT>
+     <TEXT>IDoc type or extension does not exist: &amp;1 &amp;2</TEXT>
     </T100>
     <T100>
      <SPRSL>E</SPRSL>
