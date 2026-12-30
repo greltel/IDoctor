@@ -122,6 +122,7 @@ CLASS ltc_idoctor DEFINITION FINAL FOR TESTING
     METHODS given_control_records_carry_it FOR TESTING RAISING cx_static_check.
     METHODS given_control_xml_has_receiver FOR TESTING RAISING cx_static_check.
     METHODS given_other_type_create_raises FOR TESTING RAISING cx_static_check.
+    METHODS given_extension_then_named FOR TESTING RAISING cx_static_check.
 
     METHODS valid_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -193,6 +194,21 @@ CLASS ltc_idoctor IMPLEMENTATION.
         cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
                                             exp = '001'
                                             msg = `Wrong error - expected: segment type not defined` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_extension_then_named.
+    DATA(syntax) = lth_idoc=>syntax( ).
+    syntax-extension = 'ZEXTENSION'.
+    DATA(idoc) = zcl_idoctor=>create( syntax ).
+
+    TRY.
+        idoc->add( 'Z1UNKNOWN' ).
+        cl_abap_unit_assert=>fail( msg = `A segment type outside the syntax must be rejected` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_true( act = xsdbool( error->get_text( ) CS 'ZEXTENSION' )
+                                          msg = `The message must name the extension: it may be the reason` ).
     ENDTRY.
   ENDMETHOD.
 

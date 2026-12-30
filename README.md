@@ -369,6 +369,9 @@ ENDIF.
 An application may write several records in one run, e.g. one per faulty segment, and the
 records of earlier runs stay. `logged_on` and `logged_at` tell the runs apart.
 
+`text` is empty when SAP wrote a status without a message. That is common for a status that
+only reports progress, e.g. 01 (IDoc generated) or 50 (IDoc added).
+
 The segment numbers of the status records are those of the IDoc in the database, so look the
 segments up before you add or remove any: the number of a segment is the position
 `to_edidd( )` gives it now. `segment->number( )` returns it, and it moves when segments are
