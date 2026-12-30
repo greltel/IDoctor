@@ -11,7 +11,6 @@
      <MIN_RELEASE>750</MIN_RELEASE>
     </item>
    </REQUIREMENTS>
-   <ABAP_LANGUAGE_VERSION>ignore</ABAP_LANGUAGE_VERSION>
   </DATA>
  </asx:values>
 </asx:abap>
