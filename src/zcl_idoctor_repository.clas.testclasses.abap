@@ -64,6 +64,8 @@ CLASS ltc_repository DEFINITION FINAL FOR TESTING
     METHODS given_no_qualifier_then_t100 FOR TESTING RAISING cx_static_check.
     METHODS given_numbers_in_text_filled FOR TESTING RAISING cx_static_check.
     METHODS given_ampersand_in_value_kept FOR TESTING RAISING cx_static_check.
+    METHODS given_no_extension_no_brackets FOR TESTING RAISING cx_static_check.
+    METHODS given_unknown_ext_then_named FOR TESTING RAISING cx_static_check.
 
     METHODS loaded_idoc
       RETURNING VALUE(result) TYPE REF TO zcl_idoctor
@@ -215,6 +217,37 @@ CLASS ltc_repository IMPLEMENTATION.
         cl_abap_unit_assert=>assert_equals( act = error->if_t100_message~t100key-msgno
                                             exp = '032'
                                             msg = `Wrong error - expected: IDoc type does not exist` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_no_extension_no_brackets.
+    function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'OBJECT_UNKNOWN' ).
+
+    TRY.
+        cut->read_syntax( idoc_type ).
+        cl_abap_unit_assert=>fail( msg = `An unknown IDoc type must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_true( act = xsdbool( error->get_text( ) NS '(' )
+                                          msg = `Without an extension the message must not show empty brackets` ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD given_unknown_ext_then_named.
+    function_modules->get_double( 'IDOCTYPE_READ_COMPLETE' )->configure_call(
+      )->ignore_all_parameters(
+      )->then_raise_classic_exception( 'OBJECT_UNKNOWN' ).
+
+    TRY.
+        cut->read_syntax( idoc_type = idoc_type
+                          extension = 'ZEXTENSION' ).
+        cl_abap_unit_assert=>fail( msg = `An unknown extension must raise` ).
+      CATCH zcx_idoctor_error INTO DATA(error).
+        cl_abap_unit_assert=>assert_true( act = xsdbool( error->get_text( ) CS 'ZEXTENSION' )
+                                          msg = `The message must name the extension: it may be the unknown one` ).
     ENDTRY.
   ENDMETHOD.
 
